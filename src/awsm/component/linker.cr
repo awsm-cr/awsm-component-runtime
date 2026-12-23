@@ -1,6 +1,12 @@
 require "awsm-component-ast"
 require "./instance"
 
+# Runtime execution primitives for the WebAssembly Component Model.
+#
+# ```
+# linker = Awsm::Component::ComponentLinker.new
+# instance = linker.instantiate(component)
+# ```
 module Awsm::Component
   # Component linker managing component imports and instantiation.
   #
@@ -14,11 +20,11 @@ module Awsm::Component
   # The linker maintains a flat namespace of import names to values:
   #
   # ```
-  # linker = ComponentLinker.new
+  # linker = Awsm::Component::ComponentLinker.new
   #
   # # Define imports
-  # linker.define("log", ExportKind::Function, func_addr)
-  # linker.define("config", ExportKind::Instance, instance_addr)
+  # linker.define("log", Awsm::Component::ComponentInstance::ExportKind::Function, func_addr)
+  # linker.define("config", Awsm::Component::ComponentInstance::ExportKind::Instance, instance_addr)
   #
   # # Instantiate component (imports are resolved automatically)
   # instance = linker.instantiate(component)
@@ -36,10 +42,10 @@ module Awsm::Component
   # ## Usage
   #
   # ```
-  # linker = ComponentLinker.new
+  # linker = Awsm::Component::ComponentLinker.new
   #
   # # Define host function import
-  # linker.define("host.log", ExportKind::Function, 0_u32)
+  # linker.define("host.log", Awsm::Component::ComponentInstance::ExportKind::Function, 0_u32)
   #
   # # Parse and instantiate component
   # component = parser.parse(bytes)
@@ -54,34 +60,69 @@ module Awsm::Component
     # Registered imports (flat namespace, no module grouping)
     @imports : Hash(String, ComponentImport)
 
+    # Descriptor for a registered component import in `ComponentLinker`, storing
+    # the item's `ComponentInstance::ExportKind` and runtime address/index `value`.
+    #
+    # ```
+    # imp = Awsm::Component::ComponentLinker::ComponentImport.new(
+    #   Awsm::Component::ComponentInstance::ExportKind::Function,
+    #   0_u32
+    # )
+    # imp.kind  # => ComponentInstance::ExportKind::Function
+    # imp.value # => 0_u32
+    # ```
     struct ComponentImport
+      # Returns the expected `ComponentInstance::ExportKind` of the imported item.
       getter kind : ComponentInstance::ExportKind
+      # Returns the runtime address or index value bound to this import.
       getter value : UInt32
 
+      # Creates a new `ComponentImport` with the given `kind` and `value`.
       def initialize(@kind : ComponentInstance::ExportKind, @value : UInt32)
       end
     end
 
+    # Creates a new `ComponentLinker` with an empty import registry.
     def initialize
       @imports = {} of String => ComponentImport
     end
 
-    # Define a component import
+    # Registers an import under `name` with the specified `kind` and runtime `value`,
+    # returning the created `ComponentImport`.
+    #
+    # ```
+    # linker = Awsm::Component::ComponentLinker.new
+    # linker.define("host.log", Awsm::Component::ComponentInstance::ExportKind::Function, 0_u32)
+    # ```
     def define(name : String, kind : ComponentInstance::ExportKind, value : UInt32)
       @imports[name] = ComponentImport.new(kind, value)
     end
 
-    # Get an import
+    # Looks up a registered import by `name`.
+    #
+    # Returns the `ComponentImport` descriptor, or `nil` if `name` has not been defined.
     def get(name : String) : ComponentImport?
       @imports[name]?
     end
 
-    # Check if an import exists
+    # Returns `true` if an import with `name` is registered in this linker, `false` otherwise.
     def has?(name : String) : Bool
       @imports.has_key?(name)
     end
 
-    # Instantiate a component with this linker
+    # Instantiates `component` using the imports registered in this linker.
+    #
+    # Processes type definitions, resolves and validates all declared imports,
+    # recursively instantiates nested components, populates instance index spaces,
+    # and registers exports on the returned `ComponentInstance`.
+    #
+    # Raises if a required import is missing or has a mismatched kind.
+    #
+    # ```
+    # linker = Awsm::Component::ComponentLinker.new
+    # linker.define("log", Awsm::Component::ComponentInstance::ExportKind::Function, 0_u32)
+    # instance = linker.instantiate(component)
+    # ```
     def instantiate(component : ComponentAST::Component) : ComponentInstance
       instance = ComponentInstance.new(component)
 

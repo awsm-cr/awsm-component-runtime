@@ -2,6 +2,11 @@ require "json"
 require "awsm-component-ast"
 require "awsm-component-ast"
 
+# Runtime execution primitives for the WebAssembly Component Model.
+#
+# ```
+# size = Awsm::Component::CanonicalABI.size(Awsm::Component::ComponentAST::ValType::U32)
+# ```
 module Awsm::Component
   # Canonical ABI (Application Binary Interface) implementation for Component Model.
   #
@@ -43,12 +48,12 @@ module Awsm::Component
   #
   # ```
   # # Calculate type size
-  # size = CanonicalABI.size(PrimitiveType::String) # => 8 (ptr + len)
+  # size = CanonicalABI.size(Binary::PrimitiveType::String) # => 8 (ptr + len)
   #
   # # Lift a string from memory
-  # options = CanonicalABI::Options.new(encoding: Encoding::UTF8)
+  # options = CanonicalABI::Options.new(encoding: CanonicalABI::Encoding::UTF8)
   # lifter = CanonicalABI::Lifter.new(memory, options)
-  # str = lifter.lift_string(ptr: 0x1000, len: 13)
+  # str = lifter.lift_string(ptr: 0x1000_u32, len: 13_u32)
   #
   # # Lower a string to memory
   # lowerer = CanonicalABI::Lowerer.new(memory, options)
@@ -58,20 +63,43 @@ module Awsm::Component
   # See the [Canonical ABI specification](https://github.com/WebAssembly/component-model/blob/main/design/mvp/CanonicalABI.md)
   # for detailed semantics.
   class CanonicalABI
-    # String encoding options
+    # String encoding options defined by the Component Model Canonical ABI.
+    #
+    # ```
+    # opts = Awsm::Component::CanonicalABI::Options.new(
+    #   encoding: Awsm::Component::CanonicalABI::Encoding::UTF8
+    # )
+    # ```
     enum Encoding
+      # Standard UTF-8 encoding.
       UTF8
+      # Little-endian UTF-16 encoding (2 bytes per code unit).
       UTF16
+      # Latin-1 + UTF-16 compact encoding selected by pointer alignment.
       CompactUTF16
     end
 
-    # ABI options for canonical functions
+    # Configuration options for Canonical ABI lifting and lowering operations.
+    #
+    # ```
+    # options = Awsm::Component::CanonicalABI::Options.new(
+    #   encoding: Awsm::Component::CanonicalABI::Encoding::UTF8,
+    #   memory: 0_u32,
+    #   realloc: 1_u32
+    # )
+    # ```
     struct Options
+      # String encoding used when lifting or lowering strings.
       property encoding : Encoding
+      # Optional core linear memory index.
       property memory : UInt32?
+      # Optional core `cabi_realloc` function index for dynamic allocations.
       property realloc : UInt32?
+      # Optional core `cabi_post_*` cleanup function index.
       property post_return : UInt32?
 
+      # Creates a new `Options` instance with the given `encoding` and optional
+      # `memory`, `realloc`, and `post_return` core indices.
       def initialize(
         @encoding = Encoding::UTF8,
         @memory = nil,
@@ -81,7 +109,14 @@ module Awsm::Component
       end
     end
 
-    # Calculate the size of a component type in bytes
+    # Calculates the size in bytes of a Component Model `type` in linear memory.
+    #
+    # Raises if `type` is not supported for size calculation.
+    #
+    # ```
+    # Awsm::Component::CanonicalABI.size(Awsm::Component::Binary::PrimitiveType::U32)    # => 4
+    # Awsm::Component::CanonicalABI.size(Awsm::Component::Binary::PrimitiveType::String) # => 8
+    # ```
     def self.size(type : Binary::ComponentType) : Int32
       case type
       when Binary::PrimitiveType::Bool
@@ -125,7 +160,13 @@ module Awsm::Component
       end
     end
 
-    # Calculate alignment of a component type
+    # Calculates the byte alignment requirement of a Component Model `type` in linear memory.
+    #
+    # Returns the alignment in bytes (always a power of two, defaulting to `1`).
+    #
+    # ```
+    # Awsm::Component::CanonicalABI.alignment(Awsm::Component::Binary::PrimitiveType::F64) # => 8
+    # ```
     def self.alignment(type : Binary::ComponentType) : Int32
       case type
       when Binary::PrimitiveType::Bool
@@ -326,17 +367,26 @@ module Awsm::Component
     #
     # ```
     # memory = Bytes.new(1024)
-    # options = CanonicalABI::Options.new(encoding: Encoding::UTF8)
+    # options = CanonicalABI::Options.new(encoding: CanonicalABI::Encoding::UTF8)
     # lifter = CanonicalABI::Lifter.new(memory, options)
     #
     # # Lift a string (ptr=100, len=5)
     # str = lifter.lift_string(100_u32, 5_u32)
     # ```
     class Lifter
+      # Creates a new `Lifter` reading from linear `memory` according to `options`.
       def initialize(@memory : Bytes, @options : Options)
       end
 
-      # Lift a string from memory
+      # Lifts a string of `len` bytes starting at `ptr` in linear memory using
+      # the configured `@options.encoding`.
+      #
+      # Returns the decoded Crystal `String`. Raises on invalid UTF-16 sequences
+      # or an unknown encoding.
+      #
+      # ```
+      # str = lifter.lift_string(0_u32, 5_u32)
+      # ```
       def lift_string(ptr : UInt32, len : UInt32) : String
         bytes = @memory[ptr, len]
         case @options.encoding
@@ -406,7 +456,13 @@ module Awsm::Component
         end
       end
 
-      # Lift a list from memory
+      # Lifts a list of `len` elements of `element_type` starting at `ptr` in linear memory.
+      #
+      # Returns an `Array(JSON::Any)` containing each lifted element.
+      #
+      # ```
+      # items = lifter.lift_list(Awsm::Component::Binary::PrimitiveType::U32, 0_u32, 3_u32)
+      # ```
       def lift_list(element_type : Binary::ComponentType, ptr : UInt32, len : UInt32) : Array(JSON::Any)
         result = [] of JSON::Any
         element_size = CanonicalABI.size(element_type)
@@ -423,7 +479,13 @@ module Awsm::Component
         result
       end
 
-      # Lift a value of any component type
+      # Lifts a single value of `type` from linear memory at byte `offset`.
+      #
+      # Returns the lifted value wrapped in `JSON::Any`. Raises if `type` is unsupported.
+      #
+      # ```
+      # val = lifter.lift_value(Awsm::Component::Binary::PrimitiveType::S32, 0_u32)
+      # ```
       def lift_value(type : Binary::ComponentType, offset : UInt32) : JSON::Any
         case type
         when Binary::PrimitiveType::Bool
@@ -508,7 +570,7 @@ module Awsm::Component
     # ```
     # memory = Bytes.new(1024)
     # options = CanonicalABI::Options.new(
-    #   encoding: Encoding::UTF8,
+    #   encoding: CanonicalABI::Encoding::UTF8,
     #   realloc: 0_u32 # Function index for realloc
     # )
     # lowerer = CanonicalABI::Lowerer.new(memory, options)
@@ -517,11 +579,19 @@ module Awsm::Component
     # ptr, len = lowerer.lower_string("Hello")
     # ```
     class Lowerer
+      # Creates a new `Lowerer` writing into linear `memory` according to `options`.
       def initialize(@memory : Bytes, @options : Options)
       end
 
-      # Lower a string to memory
-      # Returns (ptr, len) tuple
+      # Lowers a Crystal `String` `value` into linear memory using `@options.encoding`.
+      #
+      # Allocates space via `@options.realloc` and returns a `{ptr, len}` tuple of
+      # byte offset and byte length. Raises if no realloc function is available or
+      # the encoding is unknown.
+      #
+      # ```
+      # ptr, len = lowerer.lower_string("Hello")
+      # ```
       def lower_string(value : String) : {UInt32, UInt32}
         case @options.encoding
         when Encoding::UTF8
@@ -628,8 +698,14 @@ module Awsm::Component
         bytes
       end
 
-      # Lower a list to memory
-      # Returns (ptr, len) tuple
+      # Lowers an array of `values` of `element_type` into linear memory.
+      #
+      # Allocates contiguous aligned storage and returns a `{ptr, len}` tuple of
+      # base byte offset and element count.
+      #
+      # ```
+      # ptr, len = lowerer.lower_list(Awsm::Component::Binary::PrimitiveType::U32, [JSON::Any.new(1_i64)])
+      # ```
       def lower_list(element_type : Binary::ComponentType, values : Array(JSON::Any)) : {UInt32, UInt32}
         element_size = CanonicalABI.size(element_type)
         element_align = CanonicalABI.alignment(element_type)
@@ -648,7 +724,13 @@ module Awsm::Component
         {ptr, values.size.to_u32}
       end
 
-      # Lower a value of any component type to memory at offset
+      # Lowers a single `value` of `type` into linear memory at byte `offset`.
+      #
+      # Raises if `type` is not supported for lowering.
+      #
+      # ```
+      # lowerer.lower_value(Awsm::Component::Binary::PrimitiveType::U32, JSON::Any.new(42_i64), 0_u32)
+      # ```
       def lower_value(type : Binary::ComponentType, value : JSON::Any, offset : UInt32) : Nil
         case type
         when Binary::PrimitiveType::Bool
