@@ -1,0 +1,21 @@
+name: awsm-component-runtime
+version: 0.1.0
+
+authors:
+  - Stephen Belanger <admin@stephenbelanger.com>
+
+crystal: '>= 1.18.2'
+
+dependencies:
+  awsm-component-ast:
+    github: awsm-cr/awsm-component-ast
+  awsm-runtime:
+    github: awsm-cr/awsm-runtime
+  awsm-wasm:
+    github: awsm-cr/awsm-wasm
+
+development_dependencies:
+  awsm-component-wasm:
+    github: awsm-cr/awsm-component-wasm
+
+license: MIT

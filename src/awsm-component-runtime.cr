@@ -1,0 +1,7 @@
+require "awsm-component-ast"
+require "awsm-runtime"
+require "awsm-wasm"
+require "./awsm/component/async_runtime"
+require "./awsm/component/canonical_abi"
+require "./awsm/component/instance"
+require "./awsm/component/linker"
