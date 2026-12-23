@@ -19,10 +19,12 @@ module Awsm::Component
       end
     end
 
-    # Component Model 0.3 `stream<T>` backed by a bounded Crystal `Channel(T)`.
-    # Provides natural backpressure and transparent fiber yielding on read/write.
+    # Component Model 0.3 `stream<T>` backed by a bounded Crystal `Channel(T)`,
+    # with a zero-spawn direct-slice fast path for `from_bytes` streams.
     class AsyncStream(T)
-      @channel : Channel(T)
+      @channel : Channel(T)?
+      @direct_buf : Slice(T)? = nil
+      @direct_pos : Int32 = 0
       @closed_write : Bool = false
       @closed_read : Bool = false
       @on_ready : Channel(Nil)? = nil
@@ -31,15 +33,27 @@ module Awsm::Component
         @channel = Channel(T).new(capacity)
       end
 
+      protected def initialize(direct_buf : Slice(T))
+        @channel = nil
+        @direct_buf = direct_buf
+        @direct_pos = 0
+        @closed_write = true
+      end
+
       def closed? : Bool
-        @channel.closed?
+        if ch = @channel
+          ch.closed?
+        else
+          @closed_read || (buf = @direct_buf) && @direct_pos >= buf.size || true
+        end
       end
 
       # Write a single element, yielding the current fiber if the buffer is full.
       # Returns false if the readable end has been dropped/closed.
       def write(item : T) : Bool
-        return false if @closed_write || @closed_read || @channel.closed?
-        @channel.send(item)
+        ch = @channel
+        return false if !ch || @closed_write || @closed_read || ch.closed?
+        ch.send(item)
         notify_ready
         true
       rescue Channel::ClosedError
@@ -60,7 +74,13 @@ module Awsm::Component
       # Returns nil on EOF (writable end closed and buffer drained).
       def read : T?
         return nil if @closed_read
-        @channel.receive?
+        if buf = @direct_buf
+          return nil if @direct_pos >= buf.size
+          val = buf[@direct_pos]
+          @direct_pos += 1
+          return val
+        end
+        @channel.not_nil!.receive?
       end
 
       # Read up to `max_count` elements. Blocks for at least 1 element (or EOF),
@@ -69,13 +89,23 @@ module Awsm::Component
         result = [] of T
         return result if max_count <= 0 || @closed_read
 
-        first = @channel.receive?
+        if buf = @direct_buf
+          avail = buf.size - @direct_pos
+          return result if avail <= 0
+          take = Math.min(avail, max_count)
+          result = Array(T).new(take) { |i| buf[@direct_pos + i] }
+          @direct_pos += take
+          return result
+        end
+
+        ch = @channel.not_nil!
+        first = ch.receive?
         return result if first.nil?
         result << first
 
         while result.size < max_count
           select
-          when item = @channel.receive?
+          when item = ch.receive?
             break if item.nil?
             result << item
           else
@@ -87,13 +117,13 @@ module Awsm::Component
 
       def close_writable : Nil
         @closed_write = true
-        @channel.close
+        @channel.try(&.close)
         notify_ready
       end
 
       def close_readable : Nil
         @closed_read = true
-        @channel.close
+        @channel.try(&.close)
         notify_ready
       end
 
@@ -111,18 +141,19 @@ module Awsm::Component
         end
       end
 
-      # Convenience: create a byte stream from a Bytes slice
+      # Convenience: create a byte stream from a Bytes slice (zero fiber spawn!)
       def self.from_bytes(bytes : Bytes, chunk_capacity : Int32 = 1024) : AsyncStream(UInt8)
-        stream = AsyncStream(UInt8).new(Math.min(Math.max(bytes.size, 1), chunk_capacity))
-        spawn do
-          bytes.each { |b| break unless stream.write(b) }
-          stream.close_writable
-        end
-        stream
+        AsyncStream(UInt8).new(direct_buf: bytes)
       end
 
       # Convenience: collect all bytes from a UInt8 stream until EOF
       def collect_bytes : Bytes
+        if buf = @direct_buf
+          return Bytes.empty if @closed_read || @direct_pos >= buf.size
+          slice = buf[@direct_pos..]
+          @direct_pos = buf.size
+          return slice.dup
+        end
         io = IO::Memory.new
         while b = read
           io.write_byte(b.as(UInt8))
