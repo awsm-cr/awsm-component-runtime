@@ -196,7 +196,7 @@ module Awsm::Component
 
       # Attaches a readiness notification channel `ch` (used by `WaitableSet`) that is
       # signaled non-blockingly whenever data is written or the stream is closed.
-      def attach_notifier(ch : Channel(Nil)) : Nil
+      private def attach_notifier(ch : Channel(Nil)) : Nil
         @on_ready = ch
       end
 
