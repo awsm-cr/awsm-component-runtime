@@ -7,17 +7,17 @@ module Awsm::Component::Canon
   # Wraps a block working on raw bits as a core function.
   #
   # :nodoc:
-  def self.core_function(params : Array(Core), results : Array(Core), &block : Array(UInt64) -> Array(UInt64)) : ::Awsm::Runtime::Store::FunctionInstance
-    core_function(::Awsm::Types::FuncType.new(params, results), &block)
+  def self.core_function(store : Store, params : Array(Core), results : Array(Core), &block : Array(UInt64) -> Array(UInt64)) : ::Awsm::Runtime::Function
+    core_function(store, ::Awsm::Types::FuncType.new(params, results), &block)
   end
 
   # :ditto:
-  def self.core_function(type : ::Awsm::Types::FuncType, &block : Array(UInt64) -> Array(UInt64)) : ::Awsm::Runtime::Store::FunctionInstance
+  def self.core_function(store : Store, type : ::Awsm::Types::FuncType, &block : Array(UInt64) -> Array(UInt64)) : ::Awsm::Runtime::Function
     results = type.results
-    ::Awsm::Runtime::Store::HostFunction.new(type, ->(args : Array(::Awsm::Runtime::Value)) {
+    ::Awsm::Runtime::Function.new(store.core, type) do |_, args|
       bits = block.call(args.map { |arg| CoreFunction.to_bits(arg) })
       bits.map_with_index { |value, i| CoreFunction.from_bits(value, results[i]) }
-    })
+    end
   end
 
   # `canon lower`: a component function callable from core WebAssembly.
@@ -28,8 +28,8 @@ module Awsm::Component::Canon
       @signature = @instance.signature(type, Abi::Signature::Side::Lower, @options)
     end
 
-    def function : ::Awsm::Runtime::Store::FunctionInstance
-      Canon.core_function(@signature.core_type) { |args| call(args) }
+    def function : ::Awsm::Runtime::Function
+      Canon.core_function(@instance.store, @signature.core_type) { |args| call(args) }
     end
 
     private def call(args : Array(UInt64)) : Array(UInt64)

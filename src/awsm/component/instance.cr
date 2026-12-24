@@ -2,8 +2,7 @@ module Awsm::Component
   # A core definition exported by a core instance.
   #
   # :nodoc:
-  alias CoreItem = ::Awsm::Runtime::Store::FunctionInstance | ::Awsm::Runtime::Store::TableInstance |
-                   ::Awsm::Runtime::Memory | ::Awsm::Runtime::Store::GlobalInstance | ::Awsm::Runtime::TagInstance
+  alias CoreItem = ::Awsm::Runtime::Extern
 
   # What a component instance can export and import. Types other than resources
   # have no run-time representation and appear as nil.

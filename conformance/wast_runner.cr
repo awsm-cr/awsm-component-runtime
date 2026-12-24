@@ -122,10 +122,12 @@ class WastRunner
 
   private def assert_trap(command, & : ->) : Nil
     text = command["text"].as_s.lchop("wasm trap: ")
+    # The suite uses wasmtime's name for what the core specification calls "unreachable".
+    text = "unreachable" if text == "wasm `unreachable` instruction executed"
     begin
       yield
     rescue ex : Error::Trap
-      return if text.includes?("unreachable") ? ex.is_a?(Error::Unreachable) : ex.message.to_s.includes?(text)
+      return if ex.message.to_s.includes?(text)
       raise Mismatch.new("expected trap #{text.inspect}, got #{ex.message.inspect}")
     end
     raise Mismatch.new("expected trap #{text.inspect}, but the call returned")

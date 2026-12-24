@@ -17,7 +17,7 @@ module Awsm::Component::Abi
       raise ::Awsm::Error::Trap.new("pointer out of bounds of memory") if pointer > size || length > size - pointer
       raise ::Awsm::Error::Trap.new("memory range is too large") if length > Int32::MAX
       return Bytes.empty if length == 0
-      Bytes.new(@memory.unsafe_data_ptr + pointer, length.to_i32)
+      Bytes.new(@memory.cell.value.base + pointer, length.to_i32)
     end
 
     def load(type : T.class, pointer : UInt64) : T forall T

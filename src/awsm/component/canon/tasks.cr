@@ -17,7 +17,7 @@ module Awsm::Component::Canon
     end
 
     private def define(params : Array(Core), results : Array(Core), &block : Array(UInt64) -> Array(UInt64))
-      Canon.core_function(params, results) do |args|
+      Canon.core_function(@instance.store, params, results) do |args|
         @instance.check_may_leave
         block.call(args)
       end
@@ -105,7 +105,7 @@ module Awsm::Component::Canon
     end
 
     private def backpressure(delta : Int32)
-      Canon.core_function([] of Core, [] of Core) do
+      Canon.core_function(@instance.store, [] of Core, [] of Core) do
         value = @instance.backpressure + delta
         trap("backpressure counter overflow") if value >= 1 << 16
         trap("backpressure counter underflow") if value < 0
@@ -115,7 +115,7 @@ module Awsm::Component::Canon
     end
 
     def waitable_set(builtin : AST::WaitableSetBuiltin, memory : ::Awsm::Runtime::Memory)
-      pointer = memory.memory64? ? Core::I64 : Core::I32
+      pointer = memory.type.limits.memory64? ? Core::I64 : Core::I32
       guest_memory = Abi::GuestMemory.new(memory)
       define([Core::I32, pointer], [Core::I32]) do |args|
         set = @instance.waitable_set(args[0].to_u32!)
@@ -151,12 +151,12 @@ module Awsm::Component::Canon
     def context(definition : AST::CanonContext)
       slot = definition.slot
       if definition.set
-        Canon.core_function([definition.type], [] of Core) do |args|
+        Canon.core_function(@instance.store, [definition.type], [] of Core) do |args|
           thread.store_slot(slot, args[0])
           NOTHING
         end
       else
-        Canon.core_function([] of Core, [definition.type]) { [thread.storage[slot]] }
+        Canon.core_function(@instance.store, [] of Core, [definition.type]) { [thread.storage[slot]] }
       end
     end
 
@@ -186,13 +186,11 @@ module Awsm::Component::Canon
       @instance.threads[index]
     end
 
-    def thread_new_indirect(type : ::Awsm::Types::FuncType, table : ::Awsm::Runtime::Store::TableInstance)
-      core = @instance.store.core
+    def thread_new_indirect(type : ::Awsm::Types::FuncType, table : ::Awsm::Runtime::Table)
       define([Core::I32, type.params[0]], [Core::I32]) do |args|
         index = args[0].to_u32!
         trap("undefined element: thread start function index out of bounds") if index >= table.size
-        address = table.get(index) || trap("uninitialized element: thread start function is null")
-        function = core.function(address)
+        function = @instance.store.core.function(table[index]) || trap("uninitialized element: thread start function is null")
         trap("start function does not match expected type") unless function.type == type
         start = CoreFunction.new(function)
         task = thread.task
@@ -215,13 +213,13 @@ module Awsm::Component::Canon
     context = Abi::Context.new(options, instance)
     case builtin
     in .new?
-      core_function([pointer, pointer], [Core::I32]) do |args|
+      core_function(instance.store, [pointer, pointer], [Core::I32]) do |args|
         instance.check_may_leave
         message = Abi::StringCodec.load(context, args[0], args[1]).string
         [instance.handles.add(ErrorContext.new(message)).to_u64]
       end
     in .debug_message?
-      core_function([Core::I32, pointer], [] of Core) do |args|
+      core_function(instance.store, [Core::I32, pointer], [] of Core) do |args|
         instance.check_may_leave
         error = instance.handles[args[0].to_u32!]
         raise Component.wrong_handle(instance, args[0].to_u32!, error) unless error.is_a?(ErrorContext)

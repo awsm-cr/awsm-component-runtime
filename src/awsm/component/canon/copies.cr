@@ -16,7 +16,7 @@ module Awsm::Component::Canon
     end
 
     def create
-      Canon.core_function([] of Core, [Core::I64]) do
+      Canon.core_function(@instance.store, [] of Core, [Core::I64]) do
         @instance.check_may_leave
         kind = future? ? FutureEnd : StreamEnd
         reader = kind.new(@type.element, @instance, true)
@@ -34,7 +34,7 @@ module Awsm::Component::Canon
       pointer = options.wide? ? Core::I64 : Core::I32
       params = future? ? [Core::I32, pointer] : [Core::I32, pointer, pointer]
       layout = @type.element.try { |element| @instance.compiler(reader, options.wide?).compile(element) }
-      Canon.core_function(params, [future? ? Core::I32 : pointer]) do |args|
+      Canon.core_function(@instance.store, params, [future? ? Core::I32 : pointer]) do |args|
         @instance.check_may_leave
         copy_end = fetch(args[0].to_u32!, reader)
         check_ready(copy_end)
@@ -62,7 +62,7 @@ module Awsm::Component::Canon
 
     # `{stream,future}.cancel-{read,write}`.
     def cancel(reader : Bool, async : Bool)
-      Canon.core_function([Core::I32], [Core::I32]) do |args|
+      Canon.core_function(@instance.store, [Core::I32], [Core::I32]) do |args|
         @instance.check_may_leave
         copy_end = fetch(args[0].to_u32!, reader)
         trap("cannot cancel a #{@noun} operation which is not in progress") unless copy_end.state.copying?
@@ -83,7 +83,7 @@ module Awsm::Component::Canon
 
     # `{stream,future}.drop-{readable,writable}`.
     def drop(reader : Bool)
-      Canon.core_function([Core::I32], [] of Core) do |args|
+      Canon.core_function(@instance.store, [Core::I32], [] of Core) do |args|
         @instance.check_may_leave
         index = args[0].to_u32!
         copy_end = fetch(index, reader)
@@ -97,7 +97,7 @@ module Awsm::Component::Canon
 
     # `{stream,future}.forward`.
     def forward
-      Canon.core_function([Core::I32, Core::I32], [] of Core) do |args|
+      Canon.core_function(@instance.store, [Core::I32, Core::I32], [] of Core) do |args|
         @instance.check_may_leave
         source = take_idle(args[0].to_u32!, true)
         sink = take_idle(args[1].to_u32!, false)

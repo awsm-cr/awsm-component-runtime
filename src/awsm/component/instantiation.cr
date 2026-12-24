@@ -14,14 +14,14 @@ module Awsm::Component
     @instances = [] of Instance
     @values = [] of Value
     @resources = [] of Types::ResourceType?
-    @core_functions = [] of ::Awsm::Runtime::Store::FunctionInstance
-    @core_tables = [] of ::Awsm::Runtime::Store::TableInstance
+    @core_functions = [] of ::Awsm::Runtime::Function
+    @core_tables = [] of ::Awsm::Runtime::Table
     @core_memories = [] of ::Awsm::Runtime::Memory
-    @core_globals = [] of ::Awsm::Runtime::Store::GlobalInstance
-    @core_tags = [] of ::Awsm::Runtime::TagInstance
+    @core_globals = [] of ::Awsm::Runtime::Global
+    @core_tags = [] of ::Awsm::Runtime::Tag
     @core_instances = [] of Hash(String, CoreItem)
 
-    def initialize(@store : Store, @info : ComponentInfo, @imports : Hash(String, Item), @parent : Instantiation?)
+    def initialize(@store : Store, @info : ComponentInfo, @imports : Hash(String, Item), @parent : Instantiation?, @compiled : CoreModules)
       @state = InstanceState.new(@store)
       @tasks = Canon::Tasks.new(@state)
       @exports = {} of String => Item
@@ -128,11 +128,11 @@ module Awsm::Component
 
     private def add_core(item : CoreItem) : Nil
       case item
-      in ::Awsm::Runtime::Store::FunctionInstance then @core_functions << item
-      in ::Awsm::Runtime::Store::TableInstance    then @core_tables << item
-      in ::Awsm::Runtime::Memory                  then @core_memories << item
-      in ::Awsm::Runtime::Store::GlobalInstance   then @core_globals << item
-      in ::Awsm::Runtime::TagInstance             then @core_tags << item
+      in ::Awsm::Runtime::Function then @core_functions << item
+      in ::Awsm::Runtime::Table    then @core_tables << item
+      in ::Awsm::Runtime::Memory   then @core_memories << item
+      in ::Awsm::Runtime::Global   then @core_globals << item
+      in ::Awsm::Runtime::Tag      then @core_tags << item
       end
     end
 
@@ -149,19 +149,20 @@ module Awsm::Component
     private def instantiate(definition : AST::Instantiate, type : Types::InstanceType) : Nil
       closure = @components[definition.component]
       imports = definition.args.to_h { |arg| {arg.name, item(arg.target)} }
-      instance = Instantiation.new(@store, closure.info, imports, closure.parent).run
+      instance = Instantiation.new(@store, closure.info, imports, closure.parent, @compiled).run
       bind(type, instance)
       @instances << instance
     end
 
     private def instantiate_core(definition : AST::CoreInstantiate) : Nil
-      core_module = @core_modules[definition.module_index].module
+      core_module = @compiled[@core_modules[definition.module_index].module]
       linker = ::Awsm::Runtime::Linker.new
-      definition.args.each { |arg| CoreLinking.define(linker, arg.name, @core_instances[arg.instance]) }
+      definition.args.each do |arg|
+        @core_instances[arg.instance].each { |name, item| linker.define(arg.name, name, item) }
+      end
       exports = {} of String => CoreItem
       Task.run(@state) do
-        instance = ::Awsm::Runtime::ModuleInstance.new(@store.core, core_module, linker, @store.limits)
-        exports = CoreLinking.exports(instance)
+        exports = ::Awsm::Runtime::ModuleInstance.new(@store.core, core_module, linker, @store.limits).exports
       end
       @core_instances << exports
     end
@@ -186,7 +187,7 @@ module Awsm::Component
       @functions << LiftedFunction.new("func #{@functions.size}", type, core, options, @state, @state.signature(type, :lift, options))
     end
 
-    private def builtin(definition : AST::CoreFuncCanon, note) : ::Awsm::Runtime::Store::FunctionInstance
+    private def builtin(definition : AST::CoreFuncCanon, note) : ::Awsm::Runtime::Function
       case definition
       in AST::CanonLower
         Canon::Lowering.new(@functions[definition.func], note.as(Types::FuncType), options(definition.options), @state).function
@@ -208,7 +209,7 @@ module Awsm::Component
       end
     end
 
-    private def typed_builtin(builtin : AST::TypedBuiltin, note) : ::Awsm::Runtime::Store::FunctionInstance
+    private def typed_builtin(builtin : AST::TypedBuiltin, note) : ::Awsm::Runtime::Function
       case builtin
       in .resource_new?                                 then Canon::Resources.create(@state, note.as(Types::ResourceType))
       in .resource_rep?                                 then Canon::Resources.rep(@state, note.as(Types::ResourceType))
@@ -229,37 +230,6 @@ module Awsm::Component
         @store.guest_thread.wait_until { !results.nil? }
       end
       @values.concat(results.not_nil!)
-    end
-  end
-
-  # Conversions between core instances and linker definitions.
-  #
-  # :nodoc:
-  module CoreLinking
-    def self.define(linker : ::Awsm::Runtime::Linker, name : String, items : Hash(String, CoreItem)) : Nil
-      items.each do |field, item|
-        case item
-        in ::Awsm::Runtime::Store::FunctionInstance then linker.define_function(name, field, item)
-        in ::Awsm::Runtime::Store::TableInstance    then linker.define_table(name, field, item)
-        in ::Awsm::Runtime::Memory                  then linker.define_memory(name, field, item)
-        in ::Awsm::Runtime::Store::GlobalInstance   then linker.define_global(name, field, item)
-        in ::Awsm::Runtime::TagInstance             then raise LinkError.new("core tag #{name}.#{field} cannot be passed between modules yet")
-        end
-      end
-    end
-
-    def self.exports(instance : ::Awsm::Runtime::ModuleInstance) : Hash(String, CoreItem)
-      store = instance.store
-      instance.module.exports.to_h do |export|
-        item = case export.kind
-               in .function? then store.function(instance.function_addrs[export.index])
-               in .table?    then store.table(instance.table_addrs[export.index])
-               in .memory?   then store.memory(instance.memory_addrs[export.index])
-               in .global?   then store.global(instance.global_addrs[export.index])
-               in .tag?      then store.tag(instance.tag_addrs[export.index])
-               end
-        {export.name, item.as(CoreItem)}
-      end
     end
   end
 end

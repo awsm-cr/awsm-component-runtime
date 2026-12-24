@@ -4,20 +4,20 @@ module Awsm::Component::Canon
   # :nodoc:
   module Resources
     def self.create(instance : InstanceState, type : Types::ResourceType)
-      Canon.core_function([type.rep], [Core::I32]) do |args|
+      Canon.core_function(instance.store, [type.rep], [Core::I32]) do |args|
         instance.check_may_leave
         [instance.handles.add(ResourceHandle.new(instance.binding(type).actual, args[0], true)).to_u64]
       end
     end
 
     def self.rep(instance : InstanceState, type : Types::ResourceType)
-      Canon.core_function([Core::I32], [type.rep]) do |args|
+      Canon.core_function(instance.store, [Core::I32], [type.rep]) do |args|
         [handle(instance, args[0].to_u32!, type).rep.as(UInt64)]
       end
     end
 
     def self.drop(instance : InstanceState, type : Types::ResourceType)
-      Canon.core_function([Core::I32], [] of Core) do |args|
+      Canon.core_function(instance.store, [Core::I32], [] of Core) do |args|
         instance.check_may_leave
         index = args[0].to_u32!
         handle = handle(instance, index, type)

@@ -20,7 +20,7 @@ describe Awsm::Component::Store do
 
   it "is locked down by a trap" do
     guest = Guest.new
-    expect_raises(Awsm::Error::Unreachable) { guest.instance.call("fail") }
+    expect_raises(Awsm::Error::Trap, "unreachable") { guest.instance.call("fail") }
     guest.store.locked_down?.should be_true
     expect_raises(Awsm::Component::LockedDown) { guest.call("file-size", "x") }
   end

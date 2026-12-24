@@ -15,7 +15,7 @@ module Awsm::Component
       end
       @store.exclusive do
         raise LockedDown.new if @store.locked_down?
-        Instantiation.new(@store, component.info, imports, nil).run
+        Instantiation.new(@store, component.info, imports, nil, component.core_modules).run
       end
     end
 

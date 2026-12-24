@@ -6,12 +6,34 @@ module Awsm::Component
     getter info : ComponentInfo
 
     # :nodoc:
+    getter core_modules = CoreModules.new
+
+    # :nodoc:
     def initialize(@info : ComponentInfo)
     end
 
     # The types of the component's imports and exports.
     def type : Types::ComponentType
       @info.type
+    end
+  end
+
+  # The core modules of a component, compiled once for all of its instances.
+  #
+  # :nodoc:
+  class CoreModules
+    def initialize
+      @lock = Sync::RWLock.new
+      @compiled = {} of ::Awsm::AST::Module => ::Awsm::Runtime::CompiledModule
+      @compiled.compare_by_identity
+    end
+
+    def [](mod : ::Awsm::AST::Module) : ::Awsm::Runtime::CompiledModule
+      if compiled = @lock.read { @compiled[mod]? }
+        return compiled
+      end
+      compiled = ::Awsm::Runtime::CompiledModule.new(mod)
+      @lock.write { @compiled[mod] ||= compiled }
     end
   end
 
