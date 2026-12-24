@@ -116,17 +116,14 @@ module Awsm::Component
       !copy(HostSource.new(nil, 0_u32, 1)).nil?
     end
 
-    # Runs the block when the reader goes away before the next operation on this
-    # writer, or at once if it is gone already. Lets a host that waits for
-    # elements give up. The block runs inside the store, so it must not wait.
+    # Runs the block as soon as the reader goes away, or at once if it is gone
+    # already. Lets a host that waits for elements give up. The block runs inside
+    # the store, before the guest that dropped the reader proceeds, so it must not
+    # wait. A later block replaces an earlier one.
     def on_reader_gone(&block : ->) : Nil
       @store.exclusive do
-        copy_end = @end
-        if copy_end.other.nil?
-          block.call
-        else
-          copy_end.on_notify = -> { block.call if copy_end.other.nil? }
-        end
+        @end.on_peer_gone = block
+        block.call if @end.other.nil?
       end
     end
 

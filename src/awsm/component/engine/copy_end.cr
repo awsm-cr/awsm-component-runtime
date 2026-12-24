@@ -34,6 +34,9 @@ module Awsm::Component
     # the host.
     property on_notify : Callback?
 
+    # Called once the other end was dropped.
+    property on_peer_gone : Callback?
+
     def initialize(@element : Types::ValueType?, @owner : InstanceState?, @reader : Bool)
     end
 
@@ -118,6 +121,7 @@ module Awsm::Component
       if other = @other
         other.other = nil
         other.notify_progress(0_u32) unless other.state.done? || other.pending_event?
+        other.on_peer_gone.try(&.call)
         @other = nil
       end
       join(nil)

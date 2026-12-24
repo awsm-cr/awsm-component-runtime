@@ -78,7 +78,7 @@ describe "streams and futures" do
     produced.should eq 2
   end
 
-  it "interrupt a writer that is busy producing when the reader goes away" do
+  it "tell the host at once that the reader went away" do
     store = Awsm::Component::Store.new
     writer, reader = store.stream(Types::U8)
     gone = 0
@@ -87,12 +87,13 @@ describe "streams and futures" do
     spawn { written.send(writer.write(Bytes[1])) }
     reader.read_bytes.should eq Bytes[1]
     written.receive.should be_true
+    spawn { written.send(writer.wait_for_reader) }
+    Fiber.yield
     gone.should eq 0
-    writer.on_reader_gone { gone += 1 }
     reader.close
     gone.should eq 1
+    written.receive.should be_false
     writer.on_reader_gone { gone += 1 }
     gone.should eq 2
-    writer.write(Bytes[1]).should be_false
   end
 end
