@@ -48,6 +48,21 @@ describe Awsm::Component::Store do
     guest.call("slow-sum", 1_u32).should eq 30_u32
   end
 
+  it "runs concurrent host functions that need not wait on the guest's stack" do
+    guest = Guest.new
+    fibers = [] of String?
+    check = ->(_caller : Awsm::Component::Caller, args : Array(Awsm::Component::Value)) { args[0] == 1_u32 }
+    guest.linker.interface("test:host/api@1.0.0") do |api|
+      api.concurrent_func("slow", immediate: check) do |_, args|
+        fibers << Fiber.current.name
+        args[0].as(UInt32) * 10
+      end
+    end
+    guest.call("slow-sum", 1_u32).should eq 30_u32
+    fibers.count("awsm host slow").should eq 1
+    fibers.size.should eq 2
+  end
+
   it "serves calls from several fibers" do
     guest = Guest.new
     guest.slow = ->(n : UInt32) { sleep(n.milliseconds); n }

@@ -30,8 +30,11 @@ module Awsm::Component
       # Defines a function whose block runs on its own fiber when imported as an
       # `async` function, so that other tasks proceed while it waits. Such a block
       # must use `Store#exclusive` to touch guest state.
-      def concurrent_func(name : String, type : Types::FuncType? = nil, &block : HostFunction::Block) : self
-        define(name, HostFunction.new(name, type, true, &block))
+      #
+      # Calls for which *immediate* returns true run on the guest's stack instead,
+      # so that the guest has the result at once.
+      def concurrent_func(name : String, type : Types::FuncType? = nil, immediate : HostFunction::Check? = nil, &block : HostFunction::Block) : self
+        define(name, HostFunction.new(name, type, true, immediate, &block))
       end
 
       # Defines a resource type.

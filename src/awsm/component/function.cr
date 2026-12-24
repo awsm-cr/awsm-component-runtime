@@ -127,13 +127,23 @@ module Awsm::Component
   class HostFunction < Function
     alias Block = Caller, Array(Value) -> Value?
 
+    # Tells whether a call would not have to wait.
+    alias Check = Caller, Array(Value) -> Bool
+
     getter? concurrent : Bool
 
     # The type guests must import the function with, if the host declared one.
     getter type : Types::FuncType?
 
-    def initialize(name : String, @type : Types::FuncType? = nil, @concurrent : Bool = false, &@block : Block)
+    def initialize(name : String, @type : Types::FuncType? = nil, @concurrent : Bool = false, @immediate : Check? = nil, &@block : Block)
       super(name)
+    end
+
+    # :nodoc:
+    # Whether the call is better made on the guest's stack.
+    def immediate?(caller : Caller, args : Array(Value)) : Bool
+      return true unless concurrent?
+      @immediate.try(&.call(caller, args)) || false
     end
 
     # :nodoc:
@@ -175,7 +185,7 @@ module Awsm::Component
 
     def call(on_start : OnStart, on_resolve : OnResolve, to_guest : Bool = false) : OnCancel
       args = on_start.call
-      unless @definition.concurrent? && @type.async?
+      if !@type.async? || @definition.immediate?(Caller.new(@store), args)
         on_resolve.call(@definition.invoke(Caller.new(@store), args))
         return -> { }
       end
