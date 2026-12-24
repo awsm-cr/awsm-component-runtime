@@ -5,24 +5,7 @@
 
 [![CI](https://github.com/awsm-cr/awsm-component-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-component-runtime/actions/workflows/ci.yml)
 
-**WebAssembly Component Model runtime** in pure Crystal — providing the **Canonical ABI** (lifting/lowering rich types across linear memory), **Component Model Async (`AsyncRuntime`)** built natively on Crystal Fibers and `Channel`s, `ComponentInstance`, and `ComponentLinker`.
-
-## Features & Capabilities
-
-- **Canonical ABI (`Awsm::Component::CanonicalABI`)**:
-  - Lifts and lowers primitives, UTF-8/UTF-16/Latin1 strings, records, variants, lists, tuples, flags, enums, options, and results across core linear memory using guest `realloc`
-  - Handles alignment, byte layout, and memory bounds checks
-- **Fiber-Native Component Model Async (`Awsm::Component::AsyncRuntime`)**:
-  - `AsyncStream(T)`: bounded, backpressured, Fiber-safe typed streams (`write`, `read`, `read_batch`, `collect_bytes`, `close_writable`)
-  - `AsyncFuture(T)`: one-shot async futures (`resolve`, `await`, `ready?`)
-  - `ErrorContext`: structured async error propagation
-  - `WaitableSet` & `spawn_task`: cooperative multi-waitable polling and structured task spawning on Crystal Fibers
-- **Composition & Instantiation (`ComponentInstance`, `ComponentLinker`)**:
-  - Instantiates embedded core modules, links host/component imports, and invokes exported component functions
-
-## Installation
-
-Add `awsm-component-runtime` to your `shard.yml`:
+Runs components of the **WebAssembly Component Model** in pure Crystal, including its concurrency features: `async` functions, `stream`s, `future`s and cooperative threads.
 
 ```yaml
 dependencies:
@@ -30,30 +13,108 @@ dependencies:
     github: awsm-cr/awsm-component-runtime
 ```
 
-Run `shards install`.
-
-## Usage
-
-### Using Fiber-Native Async Streams & Futures
+## Running a component
 
 ```crystal
 require "awsm-component-runtime"
 
-stream = Awsm::Component::AsyncRuntime::AsyncStream(UInt8).new(64)
-done = Awsm::Component::AsyncRuntime::AsyncFuture(Int32).new
+component = Awsm::Component.load(File.read("app.wasm").to_slice)
 
-spawn do
-  "hello component async!".to_slice.each { |b| stream.write(b) }
-  stream.close_writable
-  done.resolve(0)
+linker = Awsm::Component::Linker.new
+linker.interface("wasi:clocks/monotonic-clock@0.2.0") do |clock|
+  clock.func("now") { |_caller, _args| Time.monotonic.total_nanoseconds.to_u64 }
 end
 
-data = stream.collect_bytes
-puts String.new(data) # => "hello component async!"
-puts "Exit: #{done.await}" # => 0
+store = Awsm::Component::Store.new
+instance = linker.instantiate(store, component)
+instance.call("example:app/math@1.0.0#add", 1_u32, 2_u32) # => 3_u32
 ```
 
-## Development & Testing
+`Awsm::Component.load` decodes and validates. A loaded component and a linker can be used with any number of stores. A **store** holds everything that belongs to a set of instances; it is the unit of isolation and lifetime.
+
+Names of interfaces match if their versions are semver-compatible: a definition of `wasi:clocks/monotonic-clock@0.2.3` satisfies an import of `@0.2.0` and the other way round. `Instance#call` finds exports by the same rule. Missing imports and imports of another kind or, if you state it, of another type than the component expects raise `LinkError` at instantiation.
+
+## Values
+
+Component values are checked strictly in both directions. Wrong values from the host raise `ValueError`.
+
+| WIT | Crystal | Construct with |
+| --- | --- | --- |
+| `bool`, `u8` … `s64`, `f32`, `f64`, `char`, `string` | `Bool`, `UInt8` … `Int64`, `Float32`, `Float64`, `Char`, `String` | |
+| `list<u8>` | `Bytes` | |
+| `list<T>`, `tuple<…>` | `Values::List`, `Values::Tuple` | `V.list([1, 2])`, `V.tuple(1, "a")` |
+| `record` | `Values::Record` | `V.record({"size" => 1_u64})` |
+| `variant`, `enum`, `flags` | `Values::Variant`, `Values::Enum`, `Values::Flags` | `V.variant("some-case", 1_u8)`, `V.enum("red")`, `V.flags(["read"])` |
+| `option<T>`, `result<T, E>` | `Values::Option`, `Values::Result` | `V.some(1)`, `V.none`, `V.option(x)`, `V.ok(1)`, `V.error("x")` |
+| `map<K, V>` | `Values::Map` | `V.map({"a" => 1})` |
+| `own<R>`, `borrow<R>` | `Resource` | `HostResource#own`, `#borrow` |
+| `stream<T>`, `future<T>` | `StreamReader`, `FutureReader` | `Store#stream`, `Store#future` |
+| `error-context` | `ErrorContext` | `ErrorContext.new("message")` |
+
+`V` is `Awsm::Component::V`.
+
+## Host functions
+
+The block receives a `Caller` and the arguments, and returns the result, or nil if there is none. Host state goes with the store:
+
+```crystal
+store.attach(MyContext.new)
+
+linker.interface("wasi:random/random@0.2.0") do |random|
+  random.func("get-random-bytes") do |caller, args|
+    caller.data(MyContext).random_bytes(args[0].as(UInt64))
+  end
+end
+```
+
+A function defined with `func` runs on the guest's stack. It may block its fiber, which then blocks the store. One defined with `concurrent_func` runs on a fiber of its own when the guest calls it asynchronously, so that the guest's other tasks proceed; it must use `Store#exclusive` to touch the store. `Caller#cancelled?` tells whether the guest lost interest.
+
+An exception in a host function reaches the caller of the guest as `HostError`, whose `cause` is the exception.
+
+## Resources
+
+```crystal
+FILE = Awsm::Component::HostResource(File).new("descriptor", &.close)
+
+linker.interface("example:files/files") do |files|
+  files.resource("descriptor", FILE)
+  files.func("open") { |_, args| FILE.own(File.open(args[0].as(String))) }
+  files.func("[method]descriptor.size") { |_, args| FILE.get(args[0]).size.to_u64 }
+end
+```
+
+The block given to `new` runs when the guest drops the resource. `FILE.get` returns the object behind a handle, `FILE.take` also consumes the handle. Borrowed handles expire when the host function returns. Handles that the host owns, whoever implements the resource, are dropped with `Store#drop`.
+
+## Streams and futures
+
+`Store#stream` and `Store#future` return a writer and a reader; the reader can be passed to a guest. Guests hand out readers too:
+
+```crystal
+writer, reader = store.stream(Awsm::Component::Types::U8)
+spawn do
+  writer.copy_from(input)
+  writer.close
+end
+instance.call("consume", reader)
+```
+
+All operations block only the calling fiber. Close ends that you no longer need: as long as the host holds one, a guest waiting for it is not considered deadlocked.
+
+## Concurrency and errors
+
+A store may be used from any fiber. Its guests run one at a time, but calls to `async` functions overlap: while one waits, others proceed.
+
+A trap, deadlock or failed host function ends the whole store. The call raises the reason (an `Awsm::Error::Trap`) and every later call raises `LockedDown`. `Store#close` does the same on purpose; use it to get rid of tasks that are still blocked.
+
+Limits given to `Store.new` apply to each core instance.
+
+## Conformance
+
+`conformance/` runs the official test suite; see [its README](conformance/README.md). `conformance/known_failures.txt` lists what does not pass.
+
+Not supported: `shared-everything-threads`, and exception tags passed between core modules.
+
+## Development
 
 ```bash
 crystal spec
@@ -61,6 +122,8 @@ crystal spec -Dmt
 crystal tool format --check
 ```
 
+The component used by the specs is built from `spec/components/guest.wat` with `wasm-tools parse`.
+
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

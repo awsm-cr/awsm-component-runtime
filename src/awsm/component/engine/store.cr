@@ -1,0 +1,381 @@
+module Awsm::Component
+  # Everything that belongs to a set of linked component instances: core
+  # instances, handles, suspended tasks and host state.
+  #
+  # A store runs one guest thread at a time but may be used from any number of
+  # fibers. Whichever fiber calls into the store drives its event loop; once the
+  # call has its result, tasks still waiting for host operations keep running in
+  # the background as those complete.
+  #
+  # After a trap the store is locked down: every later call raises `LockedDown`.
+  # Call `#close` when done with a store whose tasks may still be blocked, since
+  # their fibers are otherwise kept alive.
+  class Store
+    # Turns a call keeps driving background tasks after its own result is known.
+    private BACKGROUND_TURNS = 1000
+
+    # The core store holding all core instances.
+    getter core : ::Awsm::Runtime::Store
+
+    # Limits applied to every core instance.
+    getter limits : ::Awsm::Runtime::ExecutionLimits
+
+    # :nodoc:
+    getter waiting = [] of GuestThread
+
+    # :nodoc:
+    property current_thread : GuestThread?
+
+    getter? locked_down = false
+
+    @host_data = {} of String => HostObject
+    @threads = Set(GuestThread).new.compare_by_identity
+    @jobs = Deque(-> Nil).new
+    @jobs_lock = Sync::RWLock.new
+    @driving = Atomic(Bool).new(false)
+    @driver : Fiber?
+    @host_operations = 0
+    @calls = Set(Completion).new.compare_by_identity
+    @host_waits = Set(Completion).new.compare_by_identity
+
+    def initialize(@limits : ::Awsm::Runtime::ExecutionLimits = ::Awsm::Runtime::ExecutionLimits.default)
+      @core = ::Awsm::Runtime::Store.new
+    end
+
+    # Attaches host state, retrievable by its class with `#data`.
+    def attach(object : T) : T forall T
+      @host_data[T.name] = HostObject::Of(T).new(object)
+      object
+    end
+
+    # The attached host state of this class.
+    def data(type : T.class) : T forall T
+      data?(type) || raise ValueError.new("no #{T} is attached to the store")
+    end
+
+    # The attached host state of this class, or nil.
+    def data?(type : T.class) : T? forall T
+      @host_data[T.name]?.as?(HostObject::Of(T)).try(&.object)
+    end
+
+    # Runs the block while no guest code runs, and returns its result. Guests may
+    # only be touched from within such a block.
+    def exclusive(&block : -> T) : T forall T
+      return block.call if inside?
+      result = uninitialized T
+      done = Completion.new
+      submit do
+        result = block.call
+        done.complete
+      rescue ex
+        done.fail(ex)
+      end
+      drive_until(done)
+      result
+    end
+
+    # Destroys an owned handle held by the host.
+    def drop(resource : Resource) : Nil
+      raise ValueError.new("only owned handles can be dropped") unless resource.own?
+      type = resource.type
+      rep = resource.transfer
+      case type
+      when HostResourceType then type.destroy(rep)
+      when GuestResource    then exclusive { type.destroy(rep) }
+      end
+    end
+
+    # Creates a stream whose readable end can be passed to a guest.
+    def stream(element : Types::ValueType? = nil) : {StreamWriter, StreamReader}
+      reader = StreamEnd.new(element, nil, true)
+      writer = StreamEnd.new(element, nil, false)
+      reader.other = writer
+      writer.other = reader
+      {StreamWriter.new(self, writer), StreamReader.new(self, reader)}
+    end
+
+    # Creates a future whose readable end can be passed to a guest.
+    def future(element : Types::ValueType? = nil) : {FutureWriter, FutureReader}
+      reader = FutureEnd.new(element, nil, true)
+      writer = FutureEnd.new(element, nil, false)
+      reader.other = writer
+      writer.other = reader
+      {FutureWriter.new(self, writer), FutureReader.new(self, reader)}
+    end
+
+    # Terminates all blocked tasks and prevents further use.
+    def close : Nil
+      exclusive { lock_down }
+    end
+
+    # :nodoc:
+    # Calls a component function and waits for its result.
+    def invoke(function : Function, args : Array(Value)) : Array(Value)
+      if thread = inside_thread
+        return invoke_nested(thread, function, args)
+      end
+      done = Completion.new
+      results = [] of Value
+      submit do
+        raise LockedDown.new if @locked_down
+        @calls << done
+        function.call(-> { args }, ->(value : Array(Value)?) {
+          results = value || [] of Value
+          @calls.delete(done)
+          done.complete
+        })
+      rescue ex
+        @calls.delete(done)
+        done.fail(ex)
+        raise ex unless ex.is_a?(LockedDown)
+      end
+      drive_until(done, linger: true)
+      results
+    end
+
+    # A host function calling back into a guest blocks like a synchronous import.
+    private def invoke_nested(thread : GuestThread, function : Function, args : Array(Value)) : Array(Value)
+      results = nil.as(Array(Value)?)
+      function.call(-> { args }, ->(value : Array(Value)?) { results = value || [] of Value; nil })
+      thread.wait_until { !results.nil? }
+      results.not_nil!
+    end
+
+    # :nodoc:
+    # Runs a host operation on its own fiber; the block given to `finish` runs
+    # inside the store afterwards.
+    def start_host_operation(name : String, operation : -> T, &finish : T -> Nil) : Nil forall T
+      @host_operations += 1
+      spawn(name: "awsm host #{name}") do
+        outcome = begin
+          operation.call
+        rescue ex
+          Failure.new(ex)
+        end
+        submit do
+          @host_operations -= 1
+          case outcome
+          when Failure then raise Component.host_error(name, outcome.exception)
+          else              finish.call(outcome) unless @locked_down
+          end
+        end
+        drive_in_background
+      end
+    end
+
+    private record Failure, exception : Exception
+
+    # :nodoc:
+    # Counts a stream or future end held by the host, which may still act on it.
+    # While there are any, blocked guests are not deadlocked.
+    def host_operation_started : Nil
+      @host_operations += 1
+    end
+
+    # :nodoc:
+    def host_operation_finished : Nil
+      @host_operations -= 1
+    end
+
+    # :nodoc:
+    def track(thread : GuestThread) : Nil
+      @threads << thread
+    end
+
+    # :nodoc:
+    def untrack(thread : GuestThread) : Nil
+      @threads.delete(thread)
+    end
+
+    # :nodoc:
+    # Runs guest code of an instance that cannot block on the current fiber.
+    def call_inline(instance : InstanceState, & : -> T) : T forall T
+      previous = @current_thread
+      @current_thread = GuestThread.inline(instance)
+      yield
+    ensure
+      @current_thread = previous
+    end
+
+    # :nodoc:
+    # The guest thread that is running.
+    def guest_thread : GuestThread
+      @current_thread || raise ::Awsm::Error::Trap.new("cannot call a component built-in outside of a task")
+    end
+
+    # :nodoc:
+    # The guest thread whose fiber is calling, if any.
+    def inside_thread : GuestThread?
+      thread = @current_thread
+      thread if thread && thread.fiber == Fiber.current
+    end
+
+    private def inside? : Bool
+      @driver == Fiber.current || !inside_thread.nil?
+    end
+
+    # :nodoc:
+    # Blocks the calling fiber until `ready` holds. `subscribe` receives a
+    # callback to run whenever that may have changed. Must be called outside of
+    # `#exclusive`, but may be called by a host function on a guest's stack.
+    def wait_for_guest(ready : -> Bool, subscribe : Callback? -> Nil) : Nil
+      if thread = inside_thread
+        return thread.wait_until(&ready)
+      end
+      done = Completion.new
+      exclusive do
+        raise LockedDown.new if @locked_down
+        if ready.call
+          done.complete
+        else
+          @host_waits << done
+          subscribe.call(-> {
+            if ready.call
+              subscribe.call(nil)
+              @host_waits.delete(done)
+              done.complete
+            end
+          })
+        end
+      end
+      done.wait
+    end
+
+    # Ends everything. Whoever is waiting for a call learns the reason.
+    private def lock_down(reason : Exception = LockedDown.new) : Nil
+      @locked_down = true
+      @calls.each(&.fail(reason))
+      @calls.clear
+      @host_waits.each(&.fail(LockedDown.new))
+      @host_waits.clear
+      # Killing a thread runs host code while it unwinds, which can only affect
+      # threads that are killed as well.
+      until @threads.empty?
+        thread = @threads.first
+        @threads.delete(thread)
+        thread.kill
+      end
+      @waiting.clear
+    end
+
+    # :nodoc:
+    # Queues work to run inside the store.
+    def submit(&job : ->) : Nil
+      @jobs_lock.write { @jobs << job }
+    end
+
+    private def next_job : Callback?
+      @jobs_lock.write { @jobs.shift? }
+    end
+
+    private def jobs? : Bool
+      @jobs_lock.read { !@jobs.empty? }
+    end
+
+    # :nodoc:
+    # Drives the event loop on a new fiber, unless some fiber already does.
+    def drive_in_background : Nil
+      return if @driving.get
+      spawn(name: "awsm event loop") { drive_until(nil) }
+    end
+
+    # Drives the event loop until the completion is reached, or until there is
+    # nothing left to do. Returns the outcome of the completion.
+    private def drive_until(done : Completion?, linger : Bool = false) : Nil
+      until done.try(&.done?)
+        break if @driving.swap(true)
+        begin
+          @driver = Fiber.current
+          drive(done, linger)
+        ensure
+          @driver = nil
+          @driving.set(false)
+        end
+        # Work may have arrived after the loop went idle but before it let go.
+        break unless jobs?
+      end
+      drive_in_background if done && done.done? && work?
+      done.try(&.wait)
+    end
+
+    private def drive(done : Completion?, linger : Bool) : Nil
+      turns = 0
+      loop do
+        if done && done.done?
+          turns += 1
+          break if !linger || turns > BACKGROUND_TURNS
+        end
+        next if turn(done)
+        detect_deadlock
+        break
+      end
+    end
+
+    private def work? : Bool
+      jobs? || (!@driving.get && @waiting.any?(&.ready?))
+    end
+
+    # Runs one job or ready thread. Returns false when there is none.
+    private def turn(done : Completion?) : Bool
+      if job = next_job
+        guard(done) { job.call }
+      elsif !@locked_down && (thread = @waiting.find(&.ready?))
+        guard(done) { thread.resume }
+      else
+        return false
+      end
+      true
+    end
+
+    # A trap ends the store.
+    private def guard(done : Completion?, & : ->) : Nil
+      yield
+    rescue ex
+      lock_down(ex)
+      done.try(&.fail(ex))
+    end
+
+    private def detect_deadlock : Nil
+      return if @calls.empty? || @host_operations > 0
+      lock_down(Deadlock.new)
+    end
+  end
+
+  # The awaited outcome of work submitted to a store.
+  #
+  # :nodoc:
+  class Completion
+    @done = Atomic(Bool).new(false)
+    @error : Exception?
+
+    def initialize
+      @channel = Channel(Nil).new(1)
+    end
+
+    def done? : Bool
+      @done.get
+    end
+
+    def complete : Nil
+      @channel.send(nil) unless @done.swap(true)
+    end
+
+    # Records an error. An error after completion replaces the result as long as
+    # nobody has seen it.
+    def fail(error : Exception) : Nil
+      @error ||= error
+      complete
+    end
+
+    # Waits for the outcome, raising the error if there is one.
+    def wait : Nil
+      @channel.receive
+      @error.try { |error| raise error }
+    end
+  end
+
+  # :nodoc:
+  def self.host_error(name : String, error : Exception) : Exception
+    error.is_a?(::Awsm::Error::Base) ? error : HostError.new(name, error)
+  end
+end

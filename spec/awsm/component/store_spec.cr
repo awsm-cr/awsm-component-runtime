@@ -1,0 +1,75 @@
+require "../../spec_helper"
+
+private class Counter
+  property value = 0
+end
+
+describe Awsm::Component::Store do
+  it "gives host functions access to host state" do
+    guest = Guest.new
+    counter = guest.store.attach(Counter.new)
+    guest.linker.interface("test:host/api@1.0.0") do |api|
+      api.func("[method]file.size") { |caller, _| (caller.data(Counter).value += 1).to_u32 }
+    end
+    guest.call("file-size", "x").should eq 1_u32
+    guest.call("file-size", "x").should eq 2_u32
+    counter.value.should eq 2
+    guest.store.data?(String).should be_nil
+    expect_raises(Awsm::Component::ValueError) { guest.store.data(String) }
+  end
+
+  it "is locked down by a trap" do
+    guest = Guest.new
+    expect_raises(Awsm::Error::Unreachable) { guest.instance.call("fail") }
+    guest.store.locked_down?.should be_true
+    expect_raises(Awsm::Component::LockedDown) { guest.call("file-size", "x") }
+  end
+
+  it "turns exceptions of host functions into traps" do
+    guest = Guest.new
+    guest.linker.interface("test:host/api@1.0.0", &.func("open") { |_, _| raise IO::Error.new("disk on fire") })
+    error = expect_raises(Awsm::Component::HostError, "disk on fire") { guest.call("file-size", "x") }
+    error.cause.should be_a IO::Error
+    guest.store.locked_down?.should be_true
+  end
+
+  it "rejects host results of the wrong type" do
+    guest = Guest.new
+    guest.linker.interface("test:host/api@1.0.0", &.func("[method]file.size") { |_, _| "many" })
+    expect_raises(Awsm::Component::ValueError, "expected a value of type u32") { guest.call("file-size", "x") }
+  end
+
+  it "runs concurrent host functions at the same time" do
+    guest = Guest.new
+    started = Channel(Nil).new(2)
+    release = Channel(Nil).new
+    guest.slow = ->(n : UInt32) { started.send(nil); release.receive; n * 10 }
+    spawn { 2.times { started.receive }; 2.times { release.send(nil) } }
+    guest.call("slow-sum", 1_u32).should eq 30_u32
+  end
+
+  it "serves calls from several fibers" do
+    guest = Guest.new
+    guest.slow = ->(n : UInt32) { sleep(n.milliseconds); n }
+    results = Channel(Awsm::Component::Value?).new
+    guest.instance
+    5.times { |i| spawn { results.send(guest.call("file-size", "x" * i)) } }
+    Array.new(5) { results.receive.as(UInt32) }.sort.should eq [0, 1, 2, 3, 4]
+  end
+
+  it "ends blocked tasks when closed" do
+    guest = Guest.new
+    guest.slow = ->(_n : UInt32) { sleep(10.seconds); 0_u32 }
+    guest.instance
+    done = Channel(Exception?).new
+    spawn do
+      guest.call("slow-sum", 1_u32)
+      done.send(nil)
+    rescue ex
+      done.send(ex)
+    end
+    sleep(20.milliseconds)
+    guest.store.close
+    done.receive.should be_a Awsm::Component::LockedDown
+  end
+end

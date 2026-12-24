@@ -4,5 +4,6 @@
 /.shards/
 *.dwarf
 shard.lock
-spec/fixtures/
 shard.override.yml
+/wast_runner
+/conformance/.work/

@@ -9,13 +9,11 @@ crystal: '>= 1.18.2'
 dependencies:
   awsm-component-ast:
     github: awsm-cr/awsm-component-ast
-  awsm-runtime:
-    github: awsm-cr/awsm-runtime
-  awsm-wasm:
-    github: awsm-cr/awsm-wasm
-
-development_dependencies:
+  awsm-component-validator:
+    github: awsm-cr/awsm-component-validator
   awsm-component-wasm:
     github: awsm-cr/awsm-component-wasm
+  awsm-runtime:
+    github: awsm-cr/awsm-runtime
 
 license: MIT

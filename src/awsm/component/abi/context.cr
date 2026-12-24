@@ -1,0 +1,78 @@
+module Awsm::Component::Abi
+  # Bounds-checked access to a guest's linear memory.
+  #
+  # :nodoc:
+  struct GuestMemory
+    def initialize(@memory : ::Awsm::Runtime::Memory)
+    end
+
+    def size : UInt64
+      @memory.byte_size
+    end
+
+    # The bytes at an address. Only valid until guest code runs again, since the
+    # memory may move when it grows.
+    def slice(pointer : UInt64, length : UInt64) : Bytes
+      size = self.size
+      raise ::Awsm::Error::Trap.new("pointer out of bounds of memory") if pointer > size || length > size - pointer
+      raise ::Awsm::Error::Trap.new("memory range is too large") if length > Int32::MAX
+      return Bytes.empty if length == 0
+      Bytes.new(@memory.unsafe_data_ptr + pointer, length.to_i32)
+    end
+
+    def load(type : T.class, pointer : UInt64) : T forall T
+      IO::ByteFormat::LittleEndian.decode(T, slice(pointer, sizeof(T).to_u64))
+    end
+
+    def store(value : Int::Primitive, pointer : UInt64) : Nil
+      IO::ByteFormat::LittleEndian.encode(value, slice(pointer, sizeof(typeof(value)).to_u64))
+    end
+  end
+
+  # What lifting and lowering need to know about the guest whose memory and
+  # handles are involved.
+  #
+  # :nodoc:
+  class Context
+    getter options : CanonOptions
+    getter instance : InstanceState
+
+    # The call that borrowed handles belong to: a `Subtask` when lifting them
+    # from the caller, a `Task` when lowering them into the callee.
+    getter borrow_scope : Task | Subtask | Nil
+
+    # Whether lifted values go straight to another guest.
+    property? for_guest : Bool
+
+    # Borrowed handles given to the host, which expire with the call.
+    getter host_borrows = [] of Resource
+
+    def initialize(@options : CanonOptions, @instance : InstanceState, @borrow_scope = nil, @for_guest = false)
+    end
+
+    def memory : GuestMemory
+      GuestMemory.new(@options.memory || raise ::Awsm::Error::Trap.new("canonical option `memory` is required"))
+    end
+
+    # The bit that marks a `latin1+utf16` length as UTF-16.
+    def utf16_tag : UInt64
+      @options.wide? ? 1_u64 << 63 : 1_u64 << 31
+    end
+
+    # Allocates guest memory for some `content`, which is named in errors.
+    def allocate(align : UInt32, size : UInt64, content : String = "string") : UInt64
+      reallocate(0_u64, 0_u64, align, size, content)
+    end
+
+    def reallocate(pointer : UInt64, old_size : UInt64, align : UInt32, size : UInt64, content : String = "string") : UInt64
+      realloc = @options.realloc || raise ::Awsm::Error::Trap.new("canonical option `realloc` is required")
+      result = @instance.store.call_inline(@instance) do
+        @instance.without_leaving { realloc.call([pointer, old_size, align.to_u64, size]) }
+      end
+      raise ::Awsm::Error::Trap.new("realloc return: result not aligned, unaligned pointer to #{content}") unless result[0].divisible_by?(align)
+      limit = memory.size
+      raise ::Awsm::Error::Trap.new("realloc return: beyond end of memory, #{content} content out-of-bounds") if result[0] > limit || size > limit - result[0]
+      result[0]
+    end
+  end
+end
