@@ -110,6 +110,26 @@ module Awsm::Component
       write_all(bytes, bytes.size.to_u32, 1)
     end
 
+    # Waits until the reader asks for elements, so that they need not be produced
+    # before. Returns false when the reader is gone.
+    def wait_for_reader : Bool
+      !copy(HostSource.new(nil, 0_u32, 1)).nil?
+    end
+
+    # Runs the block when the reader goes away before the next operation on this
+    # writer, or at once if it is gone already. Lets a host that waits for
+    # elements give up. The block runs inside the store, so it must not wait.
+    def on_reader_gone(&block : ->) : Nil
+      @store.exclusive do
+        copy_end = @end
+        if copy_end.other.nil?
+          block.call
+        else
+          copy_end.on_notify = -> { block.call if copy_end.other.nil? }
+        end
+      end
+    end
+
     # Copies the IO to a `stream<u8>` until it ends. Returns false when the
     # reader is gone.
     def copy_from(io : IO) : Bool

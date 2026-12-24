@@ -56,4 +56,43 @@ describe "streams and futures" do
     writer.write(Bytes[1]).should be_false
     expect_raises(Awsm::Component::ValueError) { store.stream(Types::U32)[0].write(Bytes[1]) }
   end
+
+  it "let the writer wait for demand" do
+    store = Awsm::Component::Store.new
+    writer, reader = store.stream(Types::U8)
+    produced = 0
+    done = Channel(Nil).new
+    spawn do
+      while writer.wait_for_reader
+        produced += 1
+        writer.write(Bytes[produced]).should be_true
+      end
+      done.send(nil)
+    end
+    3.times { Fiber.yield }
+    produced.should eq 0
+    reader.read_bytes(1).should eq Bytes[1]
+    reader.read_bytes(1).should eq Bytes[2]
+    reader.close
+    done.receive
+    produced.should eq 2
+  end
+
+  it "interrupt a writer that is busy producing when the reader goes away" do
+    store = Awsm::Component::Store.new
+    writer, reader = store.stream(Types::U8)
+    gone = 0
+    writer.on_reader_gone { gone += 1 }
+    written = Channel(Bool).new
+    spawn { written.send(writer.write(Bytes[1])) }
+    reader.read_bytes.should eq Bytes[1]
+    written.receive.should be_true
+    gone.should eq 0
+    writer.on_reader_gone { gone += 1 }
+    reader.close
+    gone.should eq 1
+    writer.on_reader_gone { gone += 1 }
+    gone.should eq 2
+    writer.write(Bytes[1]).should be_false
+  end
 end
