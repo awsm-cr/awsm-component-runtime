@@ -1,5 +1,8 @@
 # awsm-component-runtime
 
+> [!WARNING]
+> **Experimental.** It does **not** yet handle real Component Model binaries or run components end to end. It is being rebuilt against the official test corpus.
+
 [![CI](https://github.com/awsm-cr/awsm-component-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-component-runtime/actions/workflows/ci.yml)
 
 **WebAssembly Component Model runtime** in pure Crystal — providing the **Canonical ABI** (lifting/lowering rich types across linear memory), **Component Model Async (`AsyncRuntime`)** built natively on Crystal Fibers and `Channel`s, `ComponentInstance`, and `ComponentLinker`.
