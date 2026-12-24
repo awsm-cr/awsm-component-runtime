@@ -7,7 +7,7 @@
 # With a second argument, every component is re-encoded, written to that
 # directory, and the re-encoded component is what runs. See `run.py`.
 require "json"
-require "awsm-component-runtime"
+require "../src/awsm-component-runtime"
 
 class WastRunner
   include Awsm
