@@ -4,10 +4,19 @@
 #     CMD <TAB> ok|FAIL|ERROR <TAB> type <TAB> line <TAB> message
 #
 # Nothing is skipped: a command the runner does not understand is an error.
-# With a second argument, every component is re-encoded, written to that
-# directory, and the re-encoded component is what runs. See `run.py`.
-require "json"
-require "../src/awsm-component-runtime"
+#
+#     wast_runner run COMMANDS [REPLACEMENTS [ENCODED]]
+#
+# runs the commands, with components from the directory REPLACEMENTS where it has
+# them. With ENCODED, components are encoded, written to that directory, and
+# decoded again before they run.
+#
+#     wast_runner print COMMANDS DIRECTORY
+#     wast_runner split COMMANDS SOURCE.wast DIRECTORY
+#
+# write the text of the components, as printed by awsm or as it is in the source,
+# to a directory of replacements. See `run.py`.
+require "./suite_file"
 
 class WastRunner
   include Awsm
@@ -22,11 +31,11 @@ class WastRunner
   @definitions = {} of String => Component::CompiledComponent
   @last_definition : Component::CompiledComponent?
 
-  def initialize(@directory : String, @reencode_to : String?)
+  def initialize(@file : SuiteFile, @encoded : String?)
   end
 
-  def run(commands : Array(JSON::Any)) : Nil
-    commands.each do |command|
+  def run : Nil
+    @file.commands.each do |command|
       status, message = begin
         execute(command)
         {"ok", ""}
@@ -61,14 +70,9 @@ class WastRunner
     @store
   end
 
-  private def bytes(command) : Bytes
-    raise "the text format is not implemented" unless command["module_type"].as_s == "binary"
-    File.open(File.join(@directory, command["filename"].as_s), &.getb_to_end)
-  end
-
   private def load(command) : Component::CompiledComponent
-    component = Component::Binary::Parser.parse(bytes(command))
-    if directory = @reencode_to
+    component = @file.component(command)
+    if directory = @encoded
       encoded = Component::Binary::Encoder.encode(component)
       File.write(File.join(directory, command["filename"].as_s), encoded)
       component = Component::Binary::Parser.parse(encoded)
@@ -134,7 +138,7 @@ class WastRunner
   end
 
   private def assert_rejected(command, error : Error::Base.class) : Nil
-    Component.load(bytes(command))
+    load(command)
   rescue ex : Error::ValidationError | Error::ParseError
     raise Mismatch.new("expected #{error}, got #{ex.class}: #{ex.message}") unless ex.class <= error
   else
@@ -188,5 +192,9 @@ class WastRunner
   end
 end
 
-path = ARGV[0]
-WastRunner.new(File.dirname(path), ARGV[1]?).run(JSON.parse(File.read(path))["commands"].as_a)
+case ARGV.shift?
+when "run"   then WastRunner.new(SuiteFile.new(ARGV[0], ARGV[1]?.presence), ARGV[2]?).run
+when "print" then SuiteFile.new(ARGV[0]).print(ARGV[1])
+when "split" then SuiteFile.new(ARGV[0]).split(ARGV[1], ARGV[2])
+else              abort "usage: wast_runner run|print|split COMMANDS ..."
+end

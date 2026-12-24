@@ -87,4 +87,31 @@ describe Awsm::Component::Store do
     guest.store.close
     done.receive.should be_a Awsm::Component::LockedDown
   end
+
+  it "returns from a synchronous call before other threads run" do
+    component = Awsm::Component.load(Awsm::Component::Text::Parser.parse(<<-WAT))
+      (component
+        (core module $Table (table (export "t") 1 funcref))
+        (core instance $table (instantiate $Table))
+        (core module $Core
+          (import "" "new" (func $new (param i32 i32) (result i32)))
+          (import "" "resume-later" (func $resume-later (param i32)))
+          (import "" "t" (table $t 1 funcref))
+          (func $thread (param i32) unreachable)
+          (elem (table $t) (i32.const 0) func $thread)
+          (func (export "run") (result i32)
+            (call $resume-later (call $new (i32.const 0) (i32.const 0)))
+            (i32.const 42)))
+        (core type $start (func (param i32)))
+        (core func $new (canon thread.new-indirect $start (core table $table "t")))
+        (core func $resume-later (canon thread.resume-later))
+        (core instance $core (instantiate $Core (with "" (instance
+          (export "new" (func $new))
+          (export "resume-later" (func $resume-later))
+          (export "t" (table $table "t"))))))
+        (func (export "run") (result u32) (canon lift (core func $core "run"))))
+      WAT
+    store = Awsm::Component::Store.new
+    Awsm::Component::Linker.new.instantiate(store, component).call("run").should eq 42_u32
+  end
 end

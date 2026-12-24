@@ -110,9 +110,9 @@ Limits given to `Store.new` apply to each core instance.
 
 ## Conformance
 
-`conformance/` runs the official test suite; see [its README](conformance/README.md). `conformance/known_failures.txt` lists what does not pass.
+`conformance/` runs the official test suite, in binary and in text form; see [its README](conformance/README.md) for the single exclusion.
 
-Not supported: `shared-everything-threads`, and exception tags passed between core modules.
+Not supported: `shared-everything-threads`.
 
 ## Development
 

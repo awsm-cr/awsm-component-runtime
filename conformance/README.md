@@ -1,18 +1,29 @@
 # Conformance
 
-Runs the test suite of the [Component Model specification](https://github.com/WebAssembly/component-model/tree/main/test) against the decoder, validator, encoder and runtime.
+Runs the test suite of the [Component Model specification](https://github.com/WebAssembly/component-model/tree/main/test) against the parsers, printer, encoder, validator and runtime.
 
 ```bash
 crystal build conformance/wast_runner.cr -o wast_runner
-python3 conformance/run.py ./wast_runner
-python3 conformance/run.py ./wast_runner --reencode
+python3 conformance/run.py ./wast_runner --form binary
 ```
 
-This needs `wasm-tools` 1.264.0 and fetches the suite at a pinned commit.
+This needs `wasm-tools` 1.264.0 and fetches the suite at a pinned commit. `--form` says what runs:
+
+| Form | Components |
+| --- | --- |
+| `binary` | binaries that `wasm-tools` makes of the suite |
+| `reencode` | those, decoded and encoded by awsm |
+| `source` | the text in the `.wast` files, parsed and encoded by awsm |
+| `printed` | `wasm-tools print` of the binaries, parsed and encoded by awsm |
+| `print` | awsm's text of the binaries, parsed by `wasm-tools` |
 
 - Valid components must decode and validate, and instantiate where the suite says so.
 - Malformed and invalid ones must be rejected with `Awsm::Error::ParseError` and `Awsm::Error::ValidationError` respectively. The wording of these errors is not compared.
 - `assert_return` and `assert_trap` run. Trap messages must contain the text that the suite expects.
-- With `--reencode`, all of this happens with components that were decoded and encoded again, and `wasm-tools validate` must accept them.
+- In all forms but `binary`, `wasm-tools validate` must agree with the suite on what awsm encoded.
 
-A run fails unless what fails is exactly what `known_failures.txt` lists. After a fix, update the list with `--update`.
+Components that have no text are used as binaries in the last two forms: the malformed ones, and in `print` the invalid ones that awsm does not decode. The runner prints how many were used as text.
+
+## Exclusion
+
+Everything passes but `validation/instantiation.wast:422`, which expects a validation error for a component with a shared memory. That is part of the threads proposal. Core WebAssembly 3.0, which awsm implements, does not have such memories, so awsm rejects the flag as malformed. A run fails if anything else fails, or if this passes.

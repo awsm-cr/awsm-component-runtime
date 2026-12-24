@@ -11,9 +11,6 @@ module Awsm::Component
   # Call `#close` when done with a store whose tasks may still be blocked, since
   # their fibers are otherwise kept alive.
   class Store
-    # Turns a call keeps driving background tasks after its own result is known.
-    private BACKGROUND_TURNS = 1000
-
     # The core store holding all core instances.
     getter core : ::Awsm::Runtime::Store
 
@@ -129,7 +126,7 @@ module Awsm::Component
         done.fail(ex)
         raise ex unless ex.is_a?(LockedDown)
       end
-      drive_until(done, linger: true)
+      drive_until(done)
       results
     end
 
@@ -281,12 +278,12 @@ module Awsm::Component
 
     # Drives the event loop until the completion is reached, or until there is
     # nothing left to do. Returns the outcome of the completion.
-    private def drive_until(done : Completion?, linger : Bool = false) : Nil
+    private def drive_until(done : Completion?) : Nil
       until done.try(&.done?)
         break if @driving.swap(true)
         begin
           @driver = Fiber.current
-          drive(done, linger)
+          drive(done)
         ensure
           @driver = nil
           @driving.set(false)
@@ -298,13 +295,8 @@ module Awsm::Component
       done.try(&.wait)
     end
 
-    private def drive(done : Completion?, linger : Bool) : Nil
-      turns = 0
-      loop do
-        if done && done.done?
-          turns += 1
-          break if !linger || turns > BACKGROUND_TURNS
-        end
+    private def drive(done : Completion?) : Nil
+      until done.try(&.done?)
         next if turn(done)
         detect_deadlock
         break

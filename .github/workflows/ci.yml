@@ -54,5 +54,8 @@ jobs:
           version: 1.264.0
       - run: shards install
       - run: crystal build conformance/wast_runner.cr -o wast_runner
-      - run: python3 conformance/run.py ./wast_runner -v
-      - run: python3 conformance/run.py ./wast_runner --reencode -v
+      - run: python3 conformance/run.py ./wast_runner --form binary -v
+      - run: python3 conformance/run.py ./wast_runner --form reencode -v
+      - run: python3 conformance/run.py ./wast_runner --form source -v
+      - run: python3 conformance/run.py ./wast_runner --form printed -v
+      - run: python3 conformance/run.py ./wast_runner --form print -v
