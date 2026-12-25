@@ -14,7 +14,10 @@ module Awsm::Component
       end
       @store.exclusive do
         raise LockedDown.new if @store.locked_down?
-        @store.instantiating { Instantiation.new(@store, component.info, imports, nil, component.core_modules).run }
+        @store.instantiating do
+          # Core modules are compiled on the way.
+          @store.core.compile(@store.limits) { Instantiation.new(@store, component.info, imports, nil, component.core_modules).run }
+        end
       end
     end
 

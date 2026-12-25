@@ -176,4 +176,32 @@ describe "Isolation of components" do
       BODY
     run(wat)
   end
+
+  it "limits the work of compiling core modules" do
+    body = "(func (export \"run\") #{"i32.const 1 drop " * 20_000})"
+    run(program("", {} of String => String, body)).should be_nil
+    expect_raises(Awsm::Error::WorkLimitExceeded) do
+      run(program("", {} of String => String, body), Limits.new(max_compile_work: 30_000_u64))
+    end
+    # Validating them fits in this, but not compiling as well.
+    expect_raises(Awsm::Error::WorkLimitExceeded) do
+      run(program("", {} of String => String, body), Limits.new(max_compile_work: 60_000_u64))
+    end
+  end
+
+  it "stops compiling core modules when the store is interrupted" do
+    component = Awsm::Component.load(Awsm::Component::Text::Parser.parse(
+      program("", {} of String => String, "(func (export \"run\") #{"i32.const 1 drop " * 20_000})")))
+    result = Channel(Exception?).new(1)
+    Fiber::ExecutionContext::Concurrent.new("compile").spawn do
+      store = Awsm::Component::Store.new
+      spawn { store.core.interrupt }
+      Awsm::Component::Linker.new.instantiate(store, component)
+      result.send(nil)
+    rescue ex
+      result.send(ex)
+    end
+    result.receive.should be_a(Awsm::Runtime::Interrupted)
+    Awsm::Component::Linker.new.instantiate(Awsm::Component::Store.new, component).call("run").should be_nil
+  end
 end

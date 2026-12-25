@@ -32,6 +32,7 @@ module Awsm::Component
     end
 
     private def define(definition : AST::Definition, note : ComponentInfo::Note) : Nil
+      Work.spend(1)
       case definition
       in AST::CustomSection, AST::CoreTypeDef
       in AST::TypeDef            then define_type(definition.type, note)
@@ -74,6 +75,7 @@ module Awsm::Component
         actual = item.as(Types::ResourceType)
         @state.resources[static] ||= ResourceBinding.new(actual, actual.as?(GuestResource).try(&.instance))
       when Types::InstanceType
+        Work.spend(entity.exports.size)
         entity.exports.each { |name, nested| bind(nested, item.as(Instance).exports[name]) }
       end
     end
