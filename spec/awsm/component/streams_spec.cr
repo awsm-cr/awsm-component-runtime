@@ -3,6 +3,9 @@ require "../../spec_helper"
 private alias Types = Awsm::Component::Types
 private alias StreamReader = Awsm::Component::StreamReader
 
+private class Origin < Awsm::Component::StreamOrigin
+end
+
 describe "streams and futures" do
   it "pass data from the host to a guest" do
     guest = Guest.new
@@ -95,5 +98,38 @@ describe "streams and futures" do
     written.receive.should be_false
     writer.on_reader_gone { gone += 1 }
     gone.should eq 2
+  end
+
+  it "let the writer hand over only what the reader takes" do
+    store = Awsm::Component::Store.new
+    writer, reader = store.stream(Types::U8)
+    written = Channel(Int32?).new
+    spawn { 2.times { written.send(writer.write_some(Bytes[1, 2, 3])) } }
+    reader.read_bytes(2).should eq Bytes[1, 2]
+    written.receive.should eq 2
+    reader.close
+    written.receive.should be_nil
+    expect_raises(Awsm::Component::ValueError) { store.stream(Types::U32)[0].write_some(Bytes[1]) }
+  end
+
+  it "end an operation in progress when their own end is closed" do
+    store = Awsm::Component::Store.new
+    writer, reader = store.stream(Types::U8)
+    ended = Channel(Bytes?).new
+    spawn { ended.send(reader.read_bytes) }
+    Fiber.yield
+    reader.close
+    ended.receive.should be_nil
+    writer.write(Bytes[1]).should be_false
+  end
+
+  it "tell the host which of its own streams came back" do
+    store = Awsm::Component::Store.new
+    writer, reader = store.stream(Types::U8)
+    reader.origin.should be_nil
+    writer.origin = origin = Origin.new
+    reader.origin.should be origin
+    writer.close
+    reader.origin.should be_nil
   end
 end

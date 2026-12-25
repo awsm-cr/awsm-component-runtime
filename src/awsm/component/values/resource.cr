@@ -65,7 +65,9 @@ module Awsm::Component
   # A resource implemented by the host.
   abstract class HostResourceType < Types::ResourceType
     # :nodoc:
-    abstract def destroy(rep : Representation) : Nil
+    # Not abstract, since programs without any `HostResource(T)` would not compile.
+    def destroy(rep : Representation) : Nil
+    end
   end
 
   # A resource type implemented by the host with objects of type `T`.
