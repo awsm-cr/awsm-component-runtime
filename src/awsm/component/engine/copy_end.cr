@@ -33,6 +33,9 @@ module Awsm::Component
     # the host.
     property on_notify : Callback?
 
+    # What the host's end of a stream says about its content.
+    property origin : StreamOrigin?
+
     # Called once the other end was dropped.
     property on_peer_gone : Callback?
 

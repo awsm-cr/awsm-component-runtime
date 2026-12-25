@@ -163,6 +163,11 @@ module Awsm::Component
     private record Failure, exception : Exception
 
     # :nodoc:
+    # Calls of the host, and stream and future ends it holds, that guests may
+    # still hear from. Lets a host bound how many a guest causes.
+    getter host_operations : Int32
+
+    # :nodoc:
     # Counts a stream or future end held by the host, which may still act on it.
     # While there are any, blocked guests are not deadlocked.
     def host_operation_started : Nil

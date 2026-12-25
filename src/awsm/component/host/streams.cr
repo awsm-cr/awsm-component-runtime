@@ -1,4 +1,10 @@
 module Awsm::Component
+  # Tells a host where a stream or future comes from. Subclass it to recognise
+  # those of the host's own that a guest hands back, instead of copying what they
+  # hold. See `CopyEndHandle#origin`.
+  abstract class StreamOrigin
+  end
+
   # Base of the host's handles to stream and future ends.
   #
   # All operations may be called from any fiber and block only that fiber. While
@@ -18,7 +24,19 @@ module Awsm::Component
       @end.element
     end
 
-    # Closes this end. Has no effect on an end that is already closed.
+    # What the host marked the other end with, while that is open.
+    def origin : StreamOrigin?
+      @store.exclusive { @end.other.try(&.origin) }
+    end
+
+    # Marks this end for whoever gets the other one.
+    def origin=(origin : StreamOrigin?)
+      @store.exclusive { @end.origin = origin }
+      origin
+    end
+
+    # Closes this end. Has no effect on an end that is already closed. An
+    # operation in progress on another fiber ends as if the other end was gone.
     def close : Nil
       @store.exclusive do
         if @live
@@ -57,8 +75,9 @@ module Awsm::Component
       end
       return nil unless open
       copy_end = @end
-      @store.wait_for_guest(-> { copy_end.pending_event? }, ->(callback : Callback?) { copy_end.on_notify = callback; nil })
+      @store.wait_for_guest(-> { !@live || copy_end.pending_event? }, ->(callback : Callback?) { copy_end.on_notify = callback; nil })
       @store.exclusive do
+        next nil unless @live
         @end.take_event
         buffer if buffer.progress > 0 || !@end.state.done?
       end
@@ -108,6 +127,13 @@ module Awsm::Component
     def write(bytes : Bytes) : Bool
       raise ValueError.new("cannot write bytes to a stream of #{element || "nothing"}") unless element == Types::U8
       write_all(bytes, bytes.size.to_u32, 1)
+    end
+
+    # Waits until the reader takes some of the bytes and returns how many, or nil
+    # if it went away instead.
+    def write_some(bytes : Bytes) : Int32?
+      raise ValueError.new("cannot write bytes to a stream of #{element || "nothing"}") unless element == Types::U8
+      copy(HostSource.new(bytes, bytes.size.to_u32, 1)).try(&.progress.to_i32)
     end
 
     # Waits until the reader asks for elements, so that they need not be produced
