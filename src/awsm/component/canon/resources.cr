@@ -1,7 +1,7 @@
+# :nodoc:
 module Awsm::Component::Canon
-  # `resource.new`, `resource.rep` and `resource.drop`.
-  #
   # :nodoc:
+  # `resource.new`, `resource.rep` and `resource.drop`.
   module Resources
     def self.create(instance : InstanceState, type : Types::ResourceType)
       Canon.core_function(instance.store, [type.rep], [Core::I32]) do |args|

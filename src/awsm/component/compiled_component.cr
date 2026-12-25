@@ -18,9 +18,8 @@ module Awsm::Component
     end
   end
 
-  # The core modules of a component, compiled once for all of its instances.
-  #
   # :nodoc:
+  # The core modules of a component, compiled once for all of its instances.
   class CoreModules
     def initialize
       @lock = Sync::RWLock.new

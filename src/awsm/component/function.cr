@@ -23,9 +23,8 @@ module Awsm::Component
     end
   end
 
-  # A core function lifted with `canon lift`.
-  #
   # :nodoc:
+  # A core function lifted with `canon lift`.
   class LiftedFunction < Function
     getter type : Types::FuncType
 
@@ -226,9 +225,8 @@ module Awsm::Component
     end
   end
 
-  # Drops the resources in values that nobody will receive.
-  #
   # :nodoc:
+  # Drops the resources in values that nobody will receive.
   def self.release(store : Store, values : Enumerable(Value)) : Nil
     values.each do |value|
       case value
@@ -244,9 +242,8 @@ module Awsm::Component
     end
   end
 
-  # A resource implemented by a guest.
-  #
   # :nodoc:
+  # A resource implemented by a guest.
   class GuestResource < Types::ResourceType
     def initialize(name : String, rep : ::Awsm::Types::ValueType, @instance : InstanceState, @destructor : CoreFunction?)
       super(name, rep)

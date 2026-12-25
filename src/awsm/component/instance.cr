@@ -1,7 +1,6 @@
 module Awsm::Component
-  # A core definition exported by a core instance.
-  #
   # :nodoc:
+  # A core definition exported by a core instance.
   alias CoreItem = ::Awsm::Runtime::Extern
 
   # What a component instance can export and import. Types other than resources
@@ -11,9 +10,8 @@ module Awsm::Component
   # A component-level value exported or imported by name.
   record ValueItem, value : Value
 
-  # A component together with the definitions it can reach in its parents.
-  #
   # :nodoc:
+  # A component together with the definitions it can reach in its parents.
   class ComponentClosure
     getter info : ComponentInfo
     getter parent : Instantiation?

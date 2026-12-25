@@ -1,8 +1,7 @@
 module Awsm::Component
+  # :nodoc:
   # One end of a stream or future. Mirrors `End` and its subclasses of the
   # Canonical ABI's reference definitions.
-  #
-  # :nodoc:
   abstract class CopyEnd < Waitable
     enum State
       Idle

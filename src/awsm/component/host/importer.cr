@@ -1,8 +1,7 @@
 module Awsm::Component
+  # :nodoc:
   # Turns a linker's definitions into the items a component imports, checking
   # them against the declared types.
-  #
-  # :nodoc:
   class Importer
     def initialize(@store : Store, @linker : Linker)
     end

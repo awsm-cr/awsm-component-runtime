@@ -1,8 +1,8 @@
+# :nodoc:
 module Awsm::Component::Abi
+  # :nodoc:
   # Writes component values into guest memory, checking that values supplied by
   # the host have the expected type.
-  #
-  # :nodoc:
   module Storer
     # The pointer must be aligned and the layout's bytes in bounds.
     def self.store(cx : Context, layout : Layout, value : Value, pointer : UInt64) : Nil
@@ -67,9 +67,8 @@ module Awsm::Component::Abi
     end
   end
 
-  # Turns component values into core values and handles.
-  #
   # :nodoc:
+  # Turns component values into core values and handles.
   module Lowerer
     private def self.mismatch(layout, value) : NoReturn
       raise ValueError.new("expected a value of type #{layout.type}, got #{value.nil? ? "nothing" : value.class}")

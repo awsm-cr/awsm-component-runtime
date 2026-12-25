@@ -1,7 +1,6 @@
 module Awsm::Component
-  # An object owned by the host, kept by the engine without knowing its class.
-  #
   # :nodoc:
+  # An object owned by the host, kept by the engine without knowing its class.
   abstract class HostObject
     # :nodoc:
     class Of(T) < HostObject

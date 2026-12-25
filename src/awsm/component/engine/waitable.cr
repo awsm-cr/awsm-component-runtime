@@ -13,9 +13,8 @@ module Awsm::Component
   # :nodoc:
   record Event, code : EventCode, index : UInt32 = 0_u32, payload : UInt32 = 0_u32
 
-  # Something a guest can wait for: a subtask, or the end of a stream or future.
-  #
   # :nodoc:
+  # Something a guest can wait for: a subtask, or the end of a stream or future.
   abstract class Waitable
     getter waitable_set : WaitableSet?
     property? sync_waiter = false
@@ -103,9 +102,8 @@ module Awsm::Component
     end
   end
 
-  # A call made by a guest, from the caller's side.
-  #
   # :nodoc:
+  # A call made by a guest, from the caller's side.
   class Subtask < Waitable
     enum State : UInt32
       Starting

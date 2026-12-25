@@ -1,7 +1,7 @@
+# :nodoc:
 module Awsm::Component::Canon
-  # Built-ins operating on the ends of streams and futures.
-  #
   # :nodoc:
+  # Built-ins operating on the ends of streams and futures.
   class Copies
     def initialize(@instance : InstanceState, @type : Types::AsyncType)
       @noun = @type.is_a?(Types::FutureType) ? "future" : "stream"

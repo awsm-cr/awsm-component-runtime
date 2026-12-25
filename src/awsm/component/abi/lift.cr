@@ -1,7 +1,7 @@
+# :nodoc:
 module Awsm::Component::Abi
-  # Reads component values out of guest memory.
-  #
   # :nodoc:
+  # Reads component values out of guest memory.
   module Loader
     # The pointer must be aligned and the layout's bytes in bounds.
     def self.load(cx : Context, layout : Layout, pointer : UInt64) : Value
@@ -74,9 +74,8 @@ module Awsm::Component::Abi
     end
   end
 
-  # Turns core values and handles into component values.
-  #
   # :nodoc:
+  # Turns core values and handles into component values.
   module Lifter
     # Lifts a value from the front of a list of core values.
     def self.lift(cx : Context, layout : Layout, input : Iterator(UInt64)) : Value

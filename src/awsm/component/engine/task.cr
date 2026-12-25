@@ -8,10 +8,9 @@ module Awsm::Component
   # Asks the callee of an unresolved call to stop.
   alias OnCancel = -> Nil
 
+  # :nodoc:
   # One call of a guest-implemented function. Mirrors `Task` of the Canonical
   # ABI's reference definitions.
-  #
-  # :nodoc:
   class Task
     enum State
       Initial

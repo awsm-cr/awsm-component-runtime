@@ -333,9 +333,8 @@ module Awsm::Component
     end
   end
 
-  # The awaited outcome of work submitted to a store.
-  #
   # :nodoc:
+  # The awaited outcome of work submitted to a store.
   class Completion
     @done = Atomic(Bool).new(false)
     @error : Exception?

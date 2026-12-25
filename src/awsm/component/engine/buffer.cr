@@ -1,13 +1,11 @@
 module Awsm::Component
+  # :nodoc:
   # Elements moving through a stream or future: raw bytes for integer elements,
   # values otherwise, nil when the element type is empty.
-  #
-  # :nodoc:
   alias Payload = Bytes | Array(Value) | Nil
 
-  # One side's memory for an active stream or future copy.
-  #
   # :nodoc:
+  # One side's memory for an active stream or future copy.
   abstract class CopyBuffer
     MAX_LENGTH = (1 << 28) - 1
 
@@ -49,9 +47,8 @@ module Awsm::Component
     end
   end
 
-  # A buffer in guest memory.
-  #
   # :nodoc:
+  # A buffer in guest memory.
   class GuestBuffer < CopyBuffer
     def initialize(@context : Abi::Context, @layout : Abi::Layout?, @pointer : UInt64, length : UInt32)
       raise ::Awsm::Error::Trap.new("stream or future read/write count is too large") if length > MAX_LENGTH
@@ -88,9 +85,8 @@ module Awsm::Component
     end
   end
 
-  # Elements a host is sending.
-  #
   # :nodoc:
+  # Elements a host is sending.
   class HostSource < CopyBuffer
     def initialize(@payload : Payload, length : UInt32, @element_size : Int32)
       super(length)
@@ -109,9 +105,8 @@ module Awsm::Component
     end
   end
 
-  # Collects the elements a host is receiving.
-  #
   # :nodoc:
+  # Collects the elements a host is receiving.
   class HostSink < CopyBuffer
     getter payloads = [] of Payload
 

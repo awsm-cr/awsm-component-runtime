@@ -198,6 +198,7 @@ module Awsm::Component
     # encoding, on which the Canonical ABI's allocation pattern depends. Hosts
     # never see it.
     class EncodedString
+      # How the string was encoded.
       enum Encoding
         UTF8
         UTF16
@@ -223,20 +224,24 @@ module Awsm::Component
   module V
     extend self
 
+    # A list of *items*.
     def list(items : Enumerable) : Values::List
       Values::List.new(items.map { |item| item.as(Value) }.to_a)
     end
 
+    # A tuple of *items*.
     def tuple(*items) : Values::Tuple
       values = Array(Value).new(items.size)
       items.each { |item| values << item }
       Values::Tuple.new(values)
     end
 
+    # A record with these fields, in the order of its type.
     def record(fields : Hash(String, _)) : Values::Record
       Values::Record.new(fields.keys, fields.values.map { |value| value.as(Value) })
     end
 
+    # The case *name* of a variant.
     def variant(name : String, payload : Value? = nil) : Values::Variant
       Values::Variant.new(name, payload)
     end
@@ -262,14 +267,17 @@ module Awsm::Component
       Values::Option.new(value)
     end
 
+    # The success case of a result.
     def ok(value : Value? = nil) : Values::Result
       Values::Result.new(true, value)
     end
 
+    # The error case of a result.
     def error(value : Value? = nil) : Values::Result
       Values::Result.new(false, value)
     end
 
+    # A map with these entries.
     def map(entries : Hash) : Values::Map
       Values::Map.new(entries.map { |key, value| {key.as(Value), value.as(Value)} })
     end

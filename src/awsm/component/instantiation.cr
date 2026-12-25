@@ -1,10 +1,9 @@
 module Awsm::Component
+  # :nodoc:
   # Evaluates the definitions of one component into a new instance.
   #
   # Relies on the component having been validated: indices are in range and types
   # match.
-  #
-  # :nodoc:
   class Instantiation
     getter parent : Instantiation?
     getter components = [] of ComponentClosure

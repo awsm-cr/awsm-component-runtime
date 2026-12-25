@@ -1,7 +1,6 @@
 module Awsm::Component
-  # A core function as called by the Canonical ABI, with values as raw bits.
-  #
   # :nodoc:
+  # A core function as called by the Canonical ABI, with values as raw bits.
   class CoreFunction
     getter instance : ::Awsm::Runtime::Function
 
@@ -35,9 +34,8 @@ module Awsm::Component
     end
   end
 
-  # The options of an instantiated canonical definition.
-  #
   # :nodoc:
+  # The options of an instantiated canonical definition.
   class CanonOptions
     getter string_encoding : AST::StringEncoding
     getter memory : ::Awsm::Runtime::Memory?

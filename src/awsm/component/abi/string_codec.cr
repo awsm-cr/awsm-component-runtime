@@ -1,8 +1,8 @@
+# :nodoc:
 module Awsm::Component::Abi
+  # :nodoc:
   # Transcodes strings between guest memory and `String`, reallocating exactly as
   # the Canonical ABI prescribes for each pair of encodings.
-  #
-  # :nodoc:
   module StringCodec
     alias Encoding = Values::EncodedString::Encoding
 

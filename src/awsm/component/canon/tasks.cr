@@ -1,7 +1,7 @@
+# :nodoc:
 module Awsm::Component::Canon
-  # Built-ins for tasks, subtasks, waitables, threads and backpressure.
-  #
   # :nodoc:
+  # Built-ins for tasks, subtasks, waitables, threads and backpressure.
   class Tasks
     NOTHING = [] of UInt64
 
@@ -205,9 +205,8 @@ module Awsm::Component::Canon
     end
   end
 
-  # `error-context.new` and `error-context.debug-message`.
-  #
   # :nodoc:
+  # `error-context.new` and `error-context.debug-message`.
   def self.error_context(instance : InstanceState, builtin : AST::ErrorContextBuiltin, options : CanonOptions)
     pointer = options.wide? ? Core::I64 : Core::I32
     context = Abi::Context.new(options, instance)

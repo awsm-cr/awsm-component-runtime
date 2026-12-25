@@ -1,12 +1,12 @@
+# :nodoc:
 module Awsm::Component::Canon
   alias Core = ::Awsm::Types::ValueType
 
   # Results of asynchronous built-ins that did not complete.
   BLOCKED = 0xffff_ffff_u32
 
-  # Wraps a block working on raw bits as a core function.
-  #
   # :nodoc:
+  # Wraps a block working on raw bits as a core function.
   def self.core_function(store : Store, params : Array(Core), results : Array(Core), &block : Array(UInt64) -> Array(UInt64)) : ::Awsm::Runtime::Function
     core_function(store, ::Awsm::Types::FuncType.new(params, results), &block)
   end
@@ -20,9 +20,8 @@ module Awsm::Component::Canon
     end
   end
 
-  # `canon lower`: a component function callable from core WebAssembly.
-  #
   # :nodoc:
+  # `canon lower`: a component function callable from core WebAssembly.
   class Lowering
     def initialize(@callee : Function, type : Types::FuncType, @options : CanonOptions, @instance : InstanceState)
       @signature = @instance.signature(type, Abi::Signature::Side::Lower, @options)

@@ -39,3 +39,7 @@ require "./awsm/component/instance"
 require "./awsm/component/linker"
 require "./awsm/component/instantiation"
 require "./awsm/component/host/importer"
+
+# WebAssembly in pure Crystal, made of the shards at https://github.com/awsm-cr.
+module Awsm
+end

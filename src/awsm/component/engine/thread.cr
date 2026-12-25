@@ -2,14 +2,13 @@ module Awsm::Component
   # :nodoc:
   alias Callback = -> Nil
 
+  # :nodoc:
   # A guest thread: one core WebAssembly stack, running on its own fiber.
   #
   # Exactly one fiber of a store runs at a time. `#resume` hands control to the
   # thread's fiber and waits until that fiber exits or blocks, so threads are
   # coroutines regardless of how many OS threads Crystal uses. This follows the
   # `Thread` class of the Canonical ABI's reference definitions.
-  #
-  # :nodoc:
   class GuestThread
     enum State
       # Blocked until another thread resumes it explicitly.

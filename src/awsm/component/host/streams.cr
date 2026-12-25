@@ -175,9 +175,8 @@ module Awsm::Component
     end
   end
 
-  # Conversions between stream payloads and values.
-  #
   # :nodoc:
+  # Conversions between stream payloads and values.
   module Payloads
     def self.join(payloads : Array(Payload)) : Bytes
       chunks = payloads.compact_map(&.as?(Bytes))

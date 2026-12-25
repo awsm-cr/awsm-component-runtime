@@ -1,8 +1,7 @@
 module Awsm::Component
+  # :nodoc:
   # An index space handed out to guests. Index 0 is never used, and freed indices
   # are reused most recently freed first.
-  #
-  # :nodoc:
   class HandleTable(T)
     MAX_LENGTH = (1 << 28) - 1
 
@@ -41,10 +40,9 @@ module Awsm::Component
     end
   end
 
+  # :nodoc:
   # An entry of an instance's handle table that refers to a resource. Its type is
   # the actual one, not one of the static types that stand for it.
-  #
-  # :nodoc:
   class ResourceHandle
     getter type : Types::ResourceType
     getter rep : Representation

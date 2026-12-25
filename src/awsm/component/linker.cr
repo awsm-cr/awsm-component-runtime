@@ -76,7 +76,42 @@ module Awsm::Component
     # Definitions imported directly by name.
     getter root = Interface.new
 
-    delegate func, concurrent_func, resource, value, core_module, item, to: @root
+    # Defines a function imported directly by name. See `Interface#func`.
+    def func(name : String, type : Types::FuncType? = nil, &block : HostFunction::Block) : self
+      @root.func(name, type, &block)
+      self
+    end
+
+    # Defines a function imported directly by name whose block runs on its own
+    # fiber. See `Interface#concurrent_func`.
+    def concurrent_func(name : String, type : Types::FuncType? = nil, immediate : HostFunction::Check? = nil, &block : HostFunction::Block) : self
+      @root.concurrent_func(name, type, immediate, &block)
+      self
+    end
+
+    # Defines a resource type imported directly by name.
+    def resource(name : String, type : HostResourceType) : self
+      @root.resource(name, type)
+      self
+    end
+
+    # Defines a constant value imported directly by name.
+    def value(name : String, value : Value) : self
+      @root.value(name, value)
+      self
+    end
+
+    # Defines a core module imported directly by name.
+    def core_module(name : String, bytes : Bytes) : self
+      @root.core_module(name, bytes)
+      self
+    end
+
+    # Defines any export of a component instance, imported directly by name.
+    def item(name : String, item : Item) : self
+      @root.item(name, item)
+      self
+    end
 
     # Defines an interface, adding to it if it was defined before.
     def interface(name : String, & : Interface ->) : self

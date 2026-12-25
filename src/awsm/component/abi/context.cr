@@ -1,7 +1,7 @@
+# :nodoc:
 module Awsm::Component::Abi
-  # Bounds-checked access to a guest's linear memory.
-  #
   # :nodoc:
+  # Bounds-checked access to a guest's linear memory.
   struct GuestMemory
     def initialize(@memory : ::Awsm::Runtime::Memory)
     end
@@ -29,10 +29,9 @@ module Awsm::Component::Abi
     end
   end
 
+  # :nodoc:
   # What lifting and lowering need to know about the guest whose memory and
   # handles are involved.
-  #
-  # :nodoc:
   class Context
     getter options : CanonOptions
     getter instance : InstanceState

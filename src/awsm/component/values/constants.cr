@@ -1,7 +1,6 @@
 module Awsm::Component
-  # Values of the constants in value definitions.
-  #
   # :nodoc:
+  # Values of the constants in value definitions.
   module Constants
     extend self
 

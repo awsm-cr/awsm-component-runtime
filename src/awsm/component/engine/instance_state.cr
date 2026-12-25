@@ -2,16 +2,14 @@ module Awsm::Component
   # :nodoc:
   alias HandleEntry = ResourceHandle | Waitable | WaitableSet | ErrorContext
 
+  # :nodoc:
   # The resource a static type stands for in some instance, and the instance that
   # implements it unless the host does.
-  #
-  # :nodoc:
   record ResourceBinding, actual : Types::ResourceType, implementer : InstanceState?
 
+  # :nodoc:
   # The run-time state of one component instance. Mirrors `ComponentInstance` of
   # the Canonical ABI's reference definitions.
-  #
-  # :nodoc:
   class InstanceState
     getter store : Store
 
@@ -78,9 +76,8 @@ module Awsm::Component
     end
   end
 
-  # The trap for a handle that is not of the kind an operation needs.
-  #
   # :nodoc:
+  # The trap for a handle that is not of the kind an operation needs.
   def self.wrong_handle(instance : InstanceState, index : UInt32, handle : HandleEntry, expected : Types::ResourceType? = nil) : ::Awsm::Error::Trap
     message = "handle index #{index} used with the wrong type"
     if expected && handle.is_a?(ResourceHandle)
