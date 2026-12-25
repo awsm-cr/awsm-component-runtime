@@ -64,10 +64,11 @@ jobs:
           version: 1.264.0
       - run: shards install
       - run: crystal build conformance/wast_runner.cr -o wast_runner
-      - run: python3 conformance/run.py ./wast_runner --form binary -v
-      - run: python3 conformance/run.py ./wast_runner --form reencode -v
-      - run: python3 conformance/run.py ./wast_runner --form source -v
-      - run: python3 conformance/run.py ./wast_runner --form printed -v
-      - run: python3 conformance/run.py ./wast_runner --form print -v
+      - run: crystal build conformance/run.cr -o run_suite
+      - run: ./run_suite ./wast_runner --form binary -v
+      - run: ./run_suite ./wast_runner --form reencode -v
+      - run: ./run_suite ./wast_runner --form source -v
+      - run: ./run_suite ./wast_runner --form printed -v
+      - run: ./run_suite ./wast_runner --form print -v
       - run: crystal build conformance/shared_everything.cr -o shared_everything
-      - run: python3 conformance/shared_everything.py ./shared_everything
+      - run: crystal run conformance/run_shared_everything.cr -- ./shared_everything

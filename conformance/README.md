@@ -4,7 +4,7 @@ Runs the test suite of the [Component Model specification](https://github.com/We
 
 ```bash
 crystal build conformance/wast_runner.cr -o wast_runner
-python3 conformance/run.py ./wast_runner --form binary
+crystal run conformance/run.cr -- ./wast_runner --form binary
 ```
 
 This needs `wasm-tools` 1.264.0 and fetches the suite at a pinned commit. `--form` says what runs:
@@ -32,7 +32,7 @@ The only tests for components that use this proposal are those of wasm-tools. Th
 
 ```bash
 crystal build conformance/shared_everything.cr -o shared_everything
-python3 conformance/shared_everything.py ./shared_everything
+crystal run conformance/run_shared_everything.cr -- ./shared_everything
 ```
 
 The specs in `spec/awsm/component/shared_everything_spec.cr` run such components.

@@ -7,7 +7,7 @@
 #
 # `on` and `off` say whether components may use the shared-everything-threads
 # proposal. Valid ones are also encoded and printed, and what that results in has to
-# be valid too. See `shared_everything.py`.
+# be valid too. See `run_shared_everything.cr`.
 require "../src/awsm-component-runtime"
 
 class Checker

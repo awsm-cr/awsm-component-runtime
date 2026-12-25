@@ -15,7 +15,7 @@
 #     wast_runner split COMMANDS SOURCE.wast DIRECTORY
 #
 # write the text of the components, as printed by awsm or as it is in the source,
-# to a directory of replacements. See `run.py`.
+# to a directory of replacements. See `run.cr`.
 require "./suite_file"
 
 class WastRunner
