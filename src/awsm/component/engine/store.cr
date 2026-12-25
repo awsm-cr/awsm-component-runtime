@@ -62,7 +62,10 @@ module Awsm::Component
     # :nodoc:
     getter instances = Quota.new("instances", 10_000)
 
-    @thread_quota = Quota.new("threads", 10_000)
+    @thread_quota = ThreadQuota.new("threads", 10_000)
+
+    # :nodoc:
+    getter! parallel_threads : ParallelThreads
 
     # :nodoc:
     getter waiting = [] of GuestThread
@@ -82,8 +85,14 @@ module Awsm::Component
     @calls = Set(Completion).new.compare_by_identity
     @host_waits = Set(Completion).new.compare_by_identity
 
-    def initialize(@limits : ::Awsm::Runtime::ExecutionLimits = ::Awsm::Runtime::ExecutionLimits.default)
+    # Threads that guests start to run in parallel, see
+    # `Component.load(bytes,*,shared_everything)`, run in *thread_context*. With a
+    # `Fiber::ExecutionContext::Parallel` they run on several of the operating
+    # system's. nil is wherever they are started from.
+    def initialize(@limits : ::Awsm::Runtime::ExecutionLimits = ::Awsm::Runtime::ExecutionLimits.default, *,
+                   thread_context : Fiber::ExecutionContext? = nil)
       @core = ::Awsm::Runtime::Store.new
+      @parallel_threads = ParallelThreads.new(self, @thread_quota, thread_context)
     end
 
     # Attaches host state, retrievable by its class with `#data`.
@@ -112,7 +121,7 @@ module Awsm::Component
         result = block.call
         done.complete
       rescue ex
-        done.fail(ex)
+        done.fail(cause(ex))
       end
       drive_until(done)
       result
@@ -147,9 +156,11 @@ module Awsm::Component
       {FutureWriter.new(self, writer), FutureReader.new(self, reader)}
     end
 
-    # Terminates all blocked tasks and prevents further use.
+    # Terminates all blocked tasks and prevents further use. Waits for threads that
+    # run in parallel to end, which they do soon.
     def close : Nil
       exclusive { lock_down }
+      parallel_threads.wait
     end
 
     # :nodoc:
@@ -169,6 +180,7 @@ module Awsm::Component
           done.complete
         })
       rescue ex
+        ex = cause(ex)
         @calls.delete(done)
         done.fail(ex)
         raise ex unless ex.is_a?(LockedDown)
@@ -323,6 +335,7 @@ module Awsm::Component
     # Ends everything. Whoever is waiting for a call learns the reason.
     private def lock_down(reason : Exception = LockedDown.new) : Nil
       @locked_down = true
+      parallel_threads.stop
       @calls.each(&.fail(reason))
       @calls.clear
       @host_waits.each(&.fail(LockedDown.new))
@@ -412,8 +425,14 @@ module Awsm::Component
     private def guard(done : Completion?, & : ->) : Nil
       yield
     rescue ex
+      ex = cause(ex)
       lock_down(ex)
       done.try(&.fail(ex))
+    end
+
+    # A failure of a thread that runs in parallel interrupts all others.
+    private def cause(error : Exception) : Exception
+      error.is_a?(::Awsm::Runtime::Interrupted) ? parallel_threads.failure || error : error
     end
 
     private def detect_deadlock : Nil

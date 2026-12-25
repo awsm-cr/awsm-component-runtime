@@ -69,3 +69,5 @@ jobs:
       - run: python3 conformance/run.py ./wast_runner --form source -v
       - run: python3 conformance/run.py ./wast_runner --form printed -v
       - run: python3 conformance/run.py ./wast_runner --form print -v
+      - run: crystal build conformance/shared_everything.cr -o shared_everything
+      - run: python3 conformance/shared_everything.py ./shared_everything

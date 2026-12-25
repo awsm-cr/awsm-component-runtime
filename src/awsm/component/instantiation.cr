@@ -206,9 +206,15 @@ module Awsm::Component
         Canon::Copies.new(@state, note.as(Types::AsyncType)).copy(definition.builtin.stream_read? || definition.builtin.future_read?, options(definition.options))
       in AST::CanonCancel
         Canon::Copies.new(@state, note.as(Types::AsyncType)).cancel(definition.builtin.stream_cancel_read? || definition.builtin.future_cancel_read?, definition.async)
-      in AST::CanonThreadSpawnRef, AST::CanonThreadSpawnIndirect, AST::CanonThreadParallelism
-        raise ::Awsm::Error::ValidationError.new("shared-everything-threads built-ins are not supported")
+      in AST::CanonThreadSpawnRef then spawning(note).spawn_ref(definition.shared)
+      in AST::CanonThreadSpawnIndirect
+        spawning(note).spawn_indirect(definition.shared, definition.type_index, @core_tables[definition.table])
+      in AST::CanonThreadParallelism then spawning(note).available_parallelism
       end
+    end
+
+    private def spawning(note) : Canon::Spawning
+      Canon::Spawning.new(@state, @tasks, note.as(Types::CoreEntity))
     end
 
     private def typed_builtin(builtin : AST::TypedBuiltin, note) : ::Awsm::Runtime::Function

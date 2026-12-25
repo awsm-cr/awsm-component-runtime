@@ -6,10 +6,11 @@ module Awsm::Component
     getter info : ComponentInfo
 
     # :nodoc:
-    getter core_modules = CoreModules.new
+    getter core_modules : CoreModules
 
     # :nodoc:
-    def initialize(@info : ComponentInfo)
+    def initialize(@info : ComponentInfo, shared_everything : Bool = false)
+      @core_modules = CoreModules.new(shared_everything)
     end
 
     # The component as it was decoded.
@@ -26,7 +27,10 @@ module Awsm::Component
   # :nodoc:
   # The core modules of a component, compiled once for all of its instances.
   class CoreModules
-    def initialize
+    # Whether the modules may use the shared-everything-threads proposal.
+    getter? shared_everything : Bool
+
+    def initialize(@shared_everything : Bool)
       @lock = Sync::RWLock.new
       @compiled = {} of ::Awsm::AST::Module => ::Awsm::Runtime::CompiledModule
       @compiled.compare_by_identity
@@ -36,7 +40,7 @@ module Awsm::Component
       if compiled = @lock.read { @compiled[mod]? }
         return compiled
       end
-      compiled = ::Awsm::Runtime::CompiledModule.new(mod)
+      compiled = ::Awsm::Runtime::CompiledModule.new(mod, shared_everything: @shared_everything)
       @lock.write { @compiled[mod] ||= compiled }
     end
   end
@@ -45,12 +49,15 @@ module Awsm::Component
   #
   # The component refers to `bytes`, which must not change afterwards. Raises
   # `Awsm::Error::ParseError` or `Awsm::Error::ValidationError`.
-  def self.load(bytes : Bytes) : CompiledComponent
-    load(Binary::Parser.parse(bytes))
+  #
+  # The component may only use the shared-everything-threads proposal, which is not
+  # finished, if *shared_everything* is set.
+  def self.load(bytes : Bytes, *, shared_everything : Bool = false) : CompiledComponent
+    load(Binary::Parser.parse(bytes), shared_everything: shared_everything)
   end
 
   # Validates a decoded or constructed component.
-  def self.load(component : AST::Component) : CompiledComponent
-    CompiledComponent.new(Validator.validate(component))
+  def self.load(component : AST::Component, *, shared_everything : Bool = false) : CompiledComponent
+    CompiledComponent.new(Validator.validate(component, shared_everything: shared_everything), shared_everything)
   end
 end

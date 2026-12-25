@@ -192,16 +192,17 @@ module Awsm::Component::Canon
         trap("undefined element: thread start function index out of bounds") if index >= table.size
         function = @instance.store.core.function(table[index]) || trap("uninitialized element: thread start function is null")
         trap("start function does not match expected type") unless function.type == type
-        start = CoreFunction.new(function)
-        task = thread.task
-        new_thread = GuestThread.new(task) do |current|
-          start.call([args[1]])
-          current.index.try { |own_index| @instance.threads.remove(own_index) }
-        end
-        index = @instance.threads.add(new_thread)
-        new_thread.index = index
-        [index.to_u64]
+        [new_thread(CoreFunction.new(function), args[1]).to_u64]
       end
+    end
+
+    # Makes a suspended thread of the current task and returns its index.
+    def new_thread(start : CoreFunction, argument : UInt64) : UInt32
+      new_thread = GuestThread.new(thread.task) do |current|
+        start.call([argument])
+        current.index.try { |own_index| @instance.threads.remove(own_index) }
+      end
+      new_thread.index = @instance.threads.add(new_thread)
     end
   end
 

@@ -25,3 +25,14 @@ This needs `wasm-tools` 1.264.0 and fetches the suite at a pinned commit. `--for
 Components that have no text are used as binaries in the last two forms: the malformed ones, and in `print` the invalid ones that awsm does not decode. The runner prints how many were used as text.
 
 Every command has to pass. There is no list of known failures.
+
+## shared-everything-threads
+
+The only tests for components that use this proposal are those of wasm-tools. They say which components are valid:
+
+```bash
+crystal build conformance/shared_everything.cr -o shared_everything
+python3 conformance/shared_everything.py ./shared_everything
+```
+
+The specs in `spec/awsm/component/shared_everything_spec.cr` run such components.

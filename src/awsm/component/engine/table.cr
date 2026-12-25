@@ -19,6 +19,35 @@ module Awsm::Component
   end
 
   # :nodoc:
+  # Like `Quota`, for use by several threads.
+  class ThreadQuota
+    @limit : Atomic(Int32)
+    @used = Atomic(Int32).new(0)
+
+    def initialize(@noun : String, limit : Int32)
+      @limit = Atomic(Int32).new(limit)
+    end
+
+    def limit : Int32
+      @limit.get
+    end
+
+    def limit=(limit : Int32) : Int32
+      @limit.set(limit)
+    end
+
+    def take : Nil
+      return if @used.add(1) < limit
+      give_back
+      raise ::Awsm::Error::Trap.new("the store has no room for more than #{limit} #{@noun}")
+    end
+
+    def give_back : Nil
+      @used.sub(1)
+    end
+  end
+
+  # :nodoc:
   # An index space handed out to guests. Index 0 is never used, and freed indices
   # are reused most recently freed first.
   class HandleTable(T)

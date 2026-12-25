@@ -3,10 +3,13 @@ module Awsm::Component
   # Turns a linker's definitions into the items a component imports, checking
   # them against the declared types.
   class Importer
+    @shared_everything = false
+
     def initialize(@store : Store, @linker : Linker)
     end
 
     def instantiate(component : CompiledComponent) : Instance
+      @shared_everything = component.core_modules.shared_everything?
       resources = {} of Types::ResourceType => Types::ResourceType
       imports = {} of String => Item
       component.info.type.imports.each do |name, entity|
@@ -47,7 +50,7 @@ module Awsm::Component
       in Types::CoreModuleType
         if item.is_a?(AST::CoreModule)
           linked(path) do
-            types = ::Awsm::Validation::Validator.validate(item.module)
+            types = ::Awsm::Validation::Validator.validate(item.module, shared_everything: @shared_everything)
             CoreTyping.check_module(CoreTyping.module_type(item.module, types), entity)
           end
           return item

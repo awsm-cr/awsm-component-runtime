@@ -114,11 +114,27 @@ A store has limits of its own, which trap when exceeded and can be changed befor
 | `max_threads` | guest threads at a time, each with stacks of its own; calls between components have one too | 10,000 |
 | `max_instances` | instances that instantiating one component may create | 10,000 |
 
+## Threads that run in parallel
+
+Components can start threads with `thread.spawn-ref` and `thread.spawn-indirect` from the proposal [shared-everything-threads](https://github.com/WebAssembly/shared-everything-threads). It is **not finished**, so you have to allow it, and such components may stop working with any new version:
+
+```crystal
+component = Awsm::Component.load(bytes, shared_everything: true)
+threads = Fiber::ExecutionContext::Parallel.new("guest", 4)
+store = Awsm::Component::Store.new(thread_context: threads)
+```
+
+With `shared`, these built-ins start a thread in `thread_context`, next to everything else in the store. It runs shared core functions only, so it cannot call imports or most built-ins, but it can use shared memories, tables, globals and objects, and start other threads. Without `shared`, the thread takes turns with the others of the component. `thread.available-parallelism` returns the capacity of `thread_context`, or 1 without one.
+
+- A trap in any thread ends the store. `Store#close` ends the threads and waits for them. They do not end with the call that started them.
+- They count for `max_threads`, and use up the instructions of the call that started them.
+- The numbers that the built-ins return for threads with `shared` are not indices that others accept. The specification does not say yet what those could do with such a thread.
+
 ## Conformance
 
 `conformance/` runs the whole official test suite, in binary and in text form; see [its README](conformance/README.md).
 
-Not supported: `shared-everything-threads`.
+It has no tests of the proposal below. There are only those of `wasm-tools`, about which components are valid.
 
 ## Development
 
