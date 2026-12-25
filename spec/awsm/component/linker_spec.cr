@@ -15,6 +15,28 @@ describe Awsm::Component::Linker do
     guest.instance.func?("test:guest/tests@0.4.0#file-size").should be_nil
   end
 
+  # WIT makes these of a `use` in a world.
+  it "needs no definition for another name of an imported resource" do
+    text = <<-WAT
+      (component
+        (import "a:b/c" (instance $c (export "file" (type (sub resource)))))
+        (alias export $c "file" (type $file))
+        (import "file" (type $used (eq $file)))
+        (import "size" (func $size (param "self" (borrow $used)) (result u32)))
+        (export "size" (func $size)))
+      WAT
+    component = Component.load(Component::Binary::Encoder.encode(Component::Text::Parser.parse(text)))
+    file = Component::HostResource(String).new("file")
+    linker = Component::Linker.new
+    linker.interface("a:b/c", &.resource("file", file))
+    linker.func("size") { |_, args| file.get(args[0]).size.to_u32 }
+    instance = linker.instantiate(Component::Store.new, component)
+    instance.call("size", file.borrow("four")).should eq 4_u32
+
+    unknown = Component.load(Component::Binary::Encoder.encode(Component::Text::Parser.parse(%[(component (import "file" (type (sub resource))))])))
+    expect_raises(Component::LinkError, "`file` is not defined") { linker.instantiate(Component::Store.new, unknown) }
+  end
+
   it "reports missing and mismatched imports before running anything" do
     expect_raises(Component::LinkError, "`test:host/api@1.0.0` is not defined") do
       Component::Linker.new.instantiate(Component::Store.new, Guest::COMPONENT)

@@ -20,7 +20,12 @@ module Awsm::Component
 
     private def import(path : String, entity : Types::Entity, item : Linker::Item, resources) : Item
       if item.nil?
-        return nil if entity.is_a?(Types::TypeEntity) && !entity.type.is_a?(Types::ResourceType)
+        if entity.is_a?(Types::TypeEntity)
+          type = entity.type
+          return nil unless type.is_a?(Types::ResourceType)
+          # Another name for the resource of an earlier import says it all.
+          resources[type]?.try { |known| return known }
+        end
         raise LinkError.new("import `#{path}` is not defined")
       end
       case entity
