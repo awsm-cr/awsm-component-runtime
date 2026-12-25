@@ -12,6 +12,11 @@ module Awsm::Component
     def initialize(@info : ComponentInfo)
     end
 
+    # The component as it was decoded.
+    def definition : AST::Component
+      @info.component
+    end
+
     # The types of the component's imports and exports.
     def type : Types::ComponentType
       @info.type
