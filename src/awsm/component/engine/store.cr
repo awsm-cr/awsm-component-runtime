@@ -17,6 +17,12 @@ module Awsm::Component
     # Limits applied to every core instance.
     getter limits : ::Awsm::Runtime::ExecutionLimits
 
+    # Bytes of host memory that the values a guest passes in one call may take.
+    # Exceeding them traps. Without a limit, a guest could make the host copy the
+    # same part of its memory any number of times. The default is what the longest
+    # list of bytes or string takes that the Component Model allows.
+    property max_call_size : UInt64 = 1_u64 << 28
+
     # :nodoc:
     getter waiting = [] of GuestThread
 

@@ -53,6 +53,23 @@ module Awsm::Component::Abi
       GuestMemory.new(@options.memory || raise ::Awsm::Error::Trap.new("canonical option `memory` is required"))
     end
 
+    # What a value takes on the heap besides its content, roughly.
+    HEADER = 64
+
+    @spent = 0_u64
+
+    # Counts host memory for lifted values. Traps when it is too much for a call.
+    def spend(bytes : UInt64) : Nil
+      @spent += bytes
+      return if @spent <= @instance.store.max_call_size
+      raise ::Awsm::Error::Trap.new("the values of a call take more than #{@instance.store.max_call_size} bytes of host memory")
+    end
+
+    # Starts to count for another call.
+    def reset_spending : Nil
+      @spent = 0_u64
+    end
+
     # The bit that marks a `latin1+utf16` length as UTF-16.
     def utf16_tag : UInt64
       @options.wide? ? 1_u64 << 63 : 1_u64 << 31

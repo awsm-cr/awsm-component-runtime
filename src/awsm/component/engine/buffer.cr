@@ -67,6 +67,8 @@ module Awsm::Component
         payload = @context.memory.slice(@pointer, bytes).dup
       else
         @context.for_guest = for_guest
+        @context.reset_spending
+        @context.spend(count.to_u64 * sizeof(Value))
         payload = Array(Value).new(count) { |i| Abi::Loader.load(@context, layout, @pointer + i.to_u64 * layout.size) }
       end
       @pointer += bytes

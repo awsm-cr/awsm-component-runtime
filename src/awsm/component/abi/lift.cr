@@ -5,6 +5,10 @@ module Awsm::Component::Abi
   module Loader
     # The pointer must be aligned and the layout's bytes in bounds.
     def self.load(cx : Context, layout : Layout, pointer : UInt64) : Value
+      # Strings and lists count their content themselves.
+      unless layout.form.scalar? || layout.form.string? || layout.form.list? || layout.form.fixed_list?
+        cx.spend((Context::HEADER + layout.children.size * sizeof(Value)).to_u64)
+      end
       case layout.form
       in .scalar?         then load_scalar(cx, layout, pointer)
       in .string?         then Lifter.string(cx, load_pointer(cx, pointer, 0), load_pointer(cx, pointer, 1))
@@ -68,7 +72,11 @@ module Awsm::Component::Abi
 
     private def self.elements(cx, layout, pointer, length : UInt32) : Value
       element = layout.child(0)
-      return cx.memory.slice(pointer, length.to_u64).dup if element.type == Types::U8
+      if element.type == Types::U8
+        cx.spend(length.to_u64)
+        return cx.memory.slice(pointer, length.to_u64).dup
+      end
+      cx.spend(Context::HEADER.to_u64 + length.to_u64 * sizeof(Value))
       items = Array(Value).new(length) { |i| load(cx, element, pointer + i.to_u64 * element.size) }
       Lifter.list(layout, items)
     end

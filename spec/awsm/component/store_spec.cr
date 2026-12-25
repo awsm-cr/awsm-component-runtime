@@ -114,4 +114,41 @@ describe Awsm::Component::Store do
     store = Awsm::Component::Store.new
     Awsm::Component::Linker.new.instantiate(store, component).call("run").should eq 42_u32
   end
+
+  it "bounds what the values of one call take in host memory" do
+    # Passes a list of as many strings as asked, which are all the same megabyte.
+    component = Awsm::Component.load(Awsm::Component::Text::Parser.parse(<<-WAT))
+      (component
+        (import "keep" (func $keep (param "names" (list string))))
+        (core module $memory (memory (export "memory") 32))
+        (core instance $memory (instantiate $memory))
+        (core func $keep (canon lower (func $keep) (memory (core memory $memory "memory"))))
+        (core module $program
+          (import "" "memory" (memory 32))
+          (import "" "keep" (func $keep (param i32 i32)))
+          (func (export "run") (param $count i32)
+            (local $i i32)
+            loop
+              (i32.store (i32.shl (local.get $i) (i32.const 3)) (i32.const 0x100000))
+              (i32.store offset=4 (i32.shl (local.get $i) (i32.const 3)) (i32.const 0x100000))
+              (br_if 0 (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (local.get $count)))
+            end
+            (call $keep (i32.const 0) (local.get $count))))
+        (core instance $program (instantiate $program (with "" (instance
+          (export "memory" (memory $memory "memory")) (export "keep" (func $keep))))))
+        (func (export "run") (param "count" u32) (canon lift (core func $program "run"))))
+      WAT
+    sizes = [] of Int32
+    linker = Awsm::Component::Linker.new.func("keep") { |_, args| sizes << args[0].as(Awsm::Component::Values::List).size; nil }
+    linker.instantiate(Awsm::Component::Store.new, component).call("run", 100_u32)
+    expect_raises(Awsm::Error::Trap, "take more than 268435456 bytes") do
+      linker.instantiate(Awsm::Component::Store.new, component).call("run", 100_000_u32)
+    end
+    store = Awsm::Component::Store.new
+    store.max_call_size = 5_u64 << 20
+    instance = linker.instantiate(store, component)
+    2.times { instance.call("run", 4_u32) }
+    expect_raises(Awsm::Error::Trap, "take more than") { instance.call("run", 5_u32) }
+    sizes.should eq [100, 4, 4]
+  end
 end

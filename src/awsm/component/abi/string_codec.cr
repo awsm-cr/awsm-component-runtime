@@ -29,6 +29,8 @@ module Awsm::Component::Abi
       if pointer > size || length > size - pointer
         raise ::Awsm::Error::Trap.new("string content out-of-bounds: string pointer/length out of bounds of memory")
       end
+      # Characters of other encodings take up to twice as much in UTF-8.
+      cx.spend(encoding.utf8? ? length : length * 2)
       bytes = cx.memory.slice(pointer, length)
       Values::EncodedString.new(decode(bytes, encoding), encoding, units.to_u32)
     end
