@@ -111,7 +111,9 @@ module Awsm::Component
 
     private def start(body : GuestThread ->) : Nil
       store.track(self)
-      @fiber = spawn(name: "awsm guest thread") do
+      spawn(name: "awsm guest thread") do
+        # Set here since another OS thread may run the fiber before `spawn` returns.
+        @fiber = Fiber.current
         error = nil
         begin
           body.call(self)

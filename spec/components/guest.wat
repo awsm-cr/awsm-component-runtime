@@ -149,20 +149,30 @@
 
     ;; Returns a stream of the bytes 0 to n - 1.
     (func (export "count") (param $n i32)
-      (local $ends i64) (local $at i32)
+      (local $ends i64) (local $at i32) (local $status i32)
       (loop $byte
         (i32.store8 offset=2048 (local.get $at) (local.get $at))
         (local.set $at (i32.add (local.get $at) (i32.const 1)))
         (br_if $byte (i32.lt_u (local.get $at) (local.get $n))))
       (local.set $ends (call $stream-new))
       (call $task-return (i32.wrap_i64 (local.get $ends)))
-      (drop (call $stream-write (i32.wrap_i64 (i64.shr_u (local.get $ends) (i64.const 32))) (i32.const 2048) (local.get $n)))
+      ;; The reader may take fewer bytes than offered.
+      (local.set $at (i32.const 0))
+      (loop $rest
+        (local.set $status (call $stream-write
+          (i32.wrap_i64 (i64.shr_u (local.get $ends) (i64.const 32)))
+          (i32.add (i32.const 2048) (local.get $at))
+          (i32.sub (local.get $n) (local.get $at))))
+        (local.set $at (i32.add (local.get $at) (i32.shr_u (local.get $status) (i32.const 4))))
+        (br_if $rest (i32.and
+          (i32.eqz (i32.and (local.get $status) (i32.const 15)))
+          (i32.lt_u (local.get $at) (local.get $n)))))
       (call $stream-drop-writable (i32.wrap_i64 (i64.shr_u (local.get $ends) (i64.const 32)))))
 
     (func (export "await") (param $future i32) (result i32)
-      (drop (call $future-read (local.get $future) (i32.const 1024)))
+      (drop (call $future-read (local.get $future) (i32.const 1040)))
       (call $future-drop-readable (local.get $future))
-      (i32.load (i32.const 1024)))
+      (i32.load (i32.const 1040)))
 
     (func (export "fail") unreachable))
 

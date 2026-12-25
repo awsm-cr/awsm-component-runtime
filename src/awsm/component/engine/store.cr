@@ -37,7 +37,7 @@ module Awsm::Component
     @jobs_lock = Sync::RWLock.new
     @driving = Atomic(Bool).new(false)
     @driver : Fiber?
-    @host_operations = 0
+    @host_operations = Atomic(Int32).new(0)
     @calls = Set(Completion).new.compare_by_identity
     @host_waits = Set(Completion).new.compare_by_identity
 
@@ -148,7 +148,7 @@ module Awsm::Component
     # Runs a host operation on its own fiber; the block given to `finish` runs
     # inside the store afterwards.
     def start_host_operation(name : String, operation : -> T, &finish : T -> Nil) : Nil forall T
-      @host_operations += 1
+      host_operation_started
       spawn(name: "awsm host #{name}") do
         outcome = begin
           operation.call
@@ -156,7 +156,7 @@ module Awsm::Component
           Failure.new(ex)
         end
         submit do
-          @host_operations -= 1
+          host_operation_finished
           case outcome
           when Failure then raise Component.host_error(name, outcome.exception)
           else              finish.call(outcome) unless @locked_down
@@ -171,18 +171,20 @@ module Awsm::Component
     # :nodoc:
     # Calls of the host, and stream and future ends it holds, that guests may
     # still hear from. Lets a host bound how many a guest causes.
-    getter host_operations : Int32
+    def host_operations : Int32
+      @host_operations.get
+    end
 
     # :nodoc:
     # Counts a stream or future end held by the host, which may still act on it.
     # While there are any, blocked guests are not deadlocked.
     def host_operation_started : Nil
-      @host_operations += 1
+      @host_operations.add(1)
     end
 
     # :nodoc:
     def host_operation_finished : Nil
-      @host_operations -= 1
+      @host_operations.sub(1)
     end
 
     # :nodoc:
@@ -290,11 +292,13 @@ module Awsm::Component
     # Drives the event loop until the completion is reached, or until there is
     # nothing left to do. Returns the outcome of the completion.
     private def drive_until(done : Completion?) : Nil
+      unfinished = false
       until done.try(&.done?)
         break if @driving.swap(true)
         begin
           @driver = Fiber.current
           drive(done)
+          unfinished = unfinished?
         ensure
           @driver = nil
           @driving.set(false)
@@ -302,7 +306,7 @@ module Awsm::Component
         # Work may have arrived after the loop went idle but before it let go.
         break unless jobs?
       end
-      drive_in_background if done && done.done? && work?
+      drive_in_background if done && done.done? && (unfinished || jobs?)
       done.try(&.wait)
     end
 
@@ -314,8 +318,11 @@ module Awsm::Component
       end
     end
 
-    private def work? : Bool
-      jobs? || (!@driving.get && @waiting.any?(&.ready?))
+    # Whether somebody has to keep driving: a thread can run, or calls are left
+    # that nothing will ever finish. Only for whoever drives the loop.
+    private def unfinished? : Bool
+      return false if @locked_down
+      @waiting.any?(&.ready?) || (!@calls.empty? && host_operations == 0)
     end
 
     # Runs one job or ready thread. Returns false when there is none.
@@ -339,7 +346,7 @@ module Awsm::Component
     end
 
     private def detect_deadlock : Nil
-      return if @calls.empty? || @host_operations > 0
+      return if @calls.empty? || host_operations > 0
       lock_down(Deadlock.new)
     end
   end

@@ -117,7 +117,7 @@ describe "streams and futures" do
     writer, reader = store.stream(Types::U8)
     ended = Channel(Bytes?).new
     spawn { ended.send(reader.read_bytes) }
-    Fiber.yield
+    writer.wait_for_reader.should be_true
     reader.close
     ended.receive.should be_nil
     writer.write(Bytes[1]).should be_false
