@@ -103,7 +103,16 @@ A store may be used from any fiber. Its guests run one at a time, but calls to `
 
 A trap, deadlock or failed host function ends the whole store. The call raises the reason (an `Awsm::Error::Trap`) and every later call raises `LockedDown`. `Store#close` does the same on purpose; use it to get rid of tasks that are still blocked.
 
-Limits given to `Store.new` apply to each core instance. `Store#max_call_size` bounds what the arguments or the result of one call from a guest may take in host memory, 256 MiB unless you change it: many entries of a list can refer to the same guest memory, which the host has to copy for each.
+Limits given to `Store.new` apply to each core instance, except for `max_instructions`: that is for everything a call by the host sets off, in other components, threads and callbacks too, and copying values between components counts by their size. Time that a guest spends waiting for the host does not count. `Store#max_call_size` bounds what the arguments or the result of one call from a guest may take in host memory, 256 MiB unless you change it: many entries of a list can refer to the same guest memory, which the host has to copy for each.
+
+A store has limits of its own, which trap when exceeded and can be changed before instantiating anything:
+
+| Property | Bounds | Default |
+| --- | --- | --- |
+| `max_call_size` | bytes of host memory for the values of one call | 256 MiB |
+| `max_handles` | resources, streams, futures, unfinished calls, threads and so on at a time | 1,000,000 |
+| `max_threads` | guest threads at a time, each with stacks of its own; calls between components have one too | 10,000 |
+| `max_instances` | instances that instantiating one component may create | 10,000 |
 
 ## Conformance
 

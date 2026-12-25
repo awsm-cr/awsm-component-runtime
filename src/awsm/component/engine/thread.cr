@@ -39,8 +39,12 @@ module Awsm::Component
     @ready : Proc(Bool)? = nil
     @body : Proc(GuestThread, Nil)?
 
+    # Threads share the instructions of the call by the host that caused them.
+    @meter : ::Awsm::Runtime::Meter?
+
     def initialize(@task : Task, &body : GuestThread ->)
       @body = body
+      @meter = ::Awsm::Runtime::Meter.current? || @task.instance.store.new_meter
       @signals = Channel(Signal).new(1)
       @pauses = Channel(Pause).new(1)
     end
@@ -116,7 +120,7 @@ module Awsm::Component
         @fiber = Fiber.current
         error = nil
         begin
-          body.call(self)
+          ::Awsm::Runtime::Meter.use(@meter) { body.call(self) }
         rescue ex
           error = ex
         end
@@ -190,6 +194,8 @@ module Awsm::Component
     end
 
     private def start_waiting(ready : -> Bool) : Nil
+      # The event loop looks at all of them.
+      store.pay(store.waiting.size.to_u64)
       @ready = ready
       @state = State::Waiting
       store.waiting << self

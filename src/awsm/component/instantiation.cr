@@ -154,6 +154,7 @@ module Awsm::Component
     end
 
     private def instantiate_core(definition : AST::CoreInstantiate) : Nil
+      @store.instances.take
       core_module = @compiled[@core_modules[definition.module_index].module]
       linker = ::Awsm::Runtime::Linker.new
       definition.args.each do |arg|

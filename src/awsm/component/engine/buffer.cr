@@ -64,6 +64,7 @@ module Awsm::Component
       layout = @layout || return nil
       bytes = count.to_u64 * layout.size
       if CopyBuffer.integer_size(layout.type)
+        @context.instance.store.pay_for_bytes(bytes)
         payload = @context.memory.slice(@pointer, bytes).dup
       else
         @context.for_guest = for_guest

@@ -1,11 +1,31 @@
 module Awsm::Component
   # :nodoc:
+  # Bounds how many of something the instances of a store may have at a time.
+  class Quota
+    property limit : Int32
+    getter used = 0
+
+    def initialize(@noun : String, @limit : Int32)
+    end
+
+    def take : Nil
+      raise ::Awsm::Error::Trap.new("the store has no room for more than #{@limit} #{@noun}") if @used >= @limit
+      @used += 1
+    end
+
+    def give_back : Nil
+      @used -= 1
+    end
+  end
+
+  # :nodoc:
   # An index space handed out to guests. Index 0 is never used, and freed indices
   # are reused most recently freed first.
   class HandleTable(T)
     MAX_LENGTH = (1 << 28) - 1
 
-    def initialize(@noun : String)
+    # *quota* counts the entries of this and other tables.
+    def initialize(@noun : String, @quota : Quota)
       @entries = [nil] of T?
       @free = [] of UInt32
     end
@@ -19,6 +39,7 @@ module Awsm::Component
     end
 
     def add(entry : T) : UInt32
+      @quota.take
       if index = @free.pop?
         @entries[index] = entry
         return index
@@ -31,6 +52,7 @@ module Awsm::Component
     def remove(index : UInt32) : T
       entry = self[index]
       @entries[index] = nil
+      @quota.give_back
       @free << index
       entry
     end

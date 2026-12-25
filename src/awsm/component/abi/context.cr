@@ -60,6 +60,7 @@ module Awsm::Component::Abi
 
     # Counts host memory for lifted values. Traps when it is too much for a call.
     def spend(bytes : UInt64) : Nil
+      @instance.store.pay_for_bytes(bytes)
       @spent += bytes
       return if @spent <= @instance.store.max_call_size
       raise ::Awsm::Error::Trap.new("the values of a call take more than #{@instance.store.max_call_size} bytes of host memory")

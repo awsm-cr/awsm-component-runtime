@@ -27,6 +27,7 @@ module Awsm::Component
     # merged into an undelivered one.
     def notify(&event : -> Event) : Nil
       @pending = event
+      @waitable_set.try(&.pending.add(self))
     end
 
     def pending_event? : Bool
@@ -36,6 +37,7 @@ module Awsm::Component
     def take_event : Event
       pending = @pending || raise ::Awsm::Error::Trap.new("no pending event")
       @pending = nil
+      @waitable_set.try(&.pending.delete(self))
       pending.call
     end
 
@@ -48,26 +50,37 @@ module Awsm::Component
     end
 
     def join(set : WaitableSet?) : Nil
-      @waitable_set.try(&.elements.delete(self))
+      @waitable_set.try(&.remove(self))
       @waitable_set = set
-      set.try(&.elements.<< self)
+      set.try(&.add(self))
     end
   end
 
   # :nodoc:
   class WaitableSet
-    getter elements = [] of Waitable
+    # Those with an event, in the order in which they got one, so that none starves
+    # others.
+    getter pending = Set(Waitable).new.compare_by_identity
     getter num_waiting = 0
+    @size = 0
 
-    def pending_event? : Bool
-      @elements.any?(&.pending_event?)
+    def add(waitable : Waitable) : Nil
+      @size += 1
+      @pending << waitable if waitable.pending_event?
     end
 
-    # Delivers one pending event, rotating so that no waitable starves others.
+    def remove(waitable : Waitable) : Nil
+      @size -= 1
+      @pending.delete(waitable)
+    end
+
+    def pending_event? : Bool
+      !@pending.empty?
+    end
+
+    # Delivers the oldest event.
     def take_event : Event
-      index = @elements.index(&.pending_event?) || raise ::Awsm::Error::Trap.new("no pending event")
-      waitable = @elements.delete_at(index)
-      @elements << waitable
+      waitable = @pending.first? || raise ::Awsm::Error::Trap.new("no pending event")
       waitable.take_event
     end
 
@@ -98,7 +111,7 @@ module Awsm::Component
 
     def drop : Nil
       raise ::Awsm::Error::Trap.new("cannot drop waitable set with waiters") if @num_waiting > 0
-      raise ::Awsm::Error::Trap.new("cannot drop waitable set with elements") unless @elements.empty?
+      raise ::Awsm::Error::Trap.new("cannot drop waitable set with elements") unless @size == 0
     end
   end
 

@@ -205,6 +205,13 @@ module Awsm::Component::Canon
     end
   end
 
+  # Bytes of a debug message that are kept. Hosts may change them in any way.
+  private MAX_MESSAGE = 1024
+
+  private def self.shorten(message : String) : String
+    message.bytesize > MAX_MESSAGE ? message.byte_slice(0, MAX_MESSAGE).scrub("") : message
+  end
+
   # :nodoc:
   # `error-context.new` and `error-context.debug-message`.
   def self.error_context(instance : InstanceState, builtin : AST::ErrorContextBuiltin, options : CanonOptions)
@@ -214,8 +221,9 @@ module Awsm::Component::Canon
     in .new?
       core_function(instance.store, [pointer, pointer], [Core::I32]) do |args|
         instance.check_may_leave
+        context.reset_spending
         message = Abi::StringCodec.load(context, args[0], args[1]).string
-        [instance.handles.add(ErrorContext.new(message)).to_u64]
+        [instance.handles.add(ErrorContext.new(shorten(message))).to_u64]
       end
     in .debug_message?
       core_function(instance.store, [Core::I32, pointer], [] of Core) do |args|

@@ -23,6 +23,47 @@ module Awsm::Component
     # list of bytes or string takes that the Component Model allows.
     property max_call_size : UInt64 = 1_u64 << 28
 
+    # Handles that all instances together may have at a time: resources, streams,
+    # futures, unfinished calls, threads and so on. More trap.
+    def max_handles : Int32
+      @handles.limit
+    end
+
+    # Changes `#max_handles`.
+    def max_handles=(limit : Int32) : Int32
+      @handles.limit = limit
+    end
+
+    # Guest threads that may exist at a time, each of which has a fiber with its
+    # own stacks. Calls between components count too. More trap.
+    def max_threads : Int32
+      @thread_quota.limit
+    end
+
+    # Changes `#max_threads`.
+    def max_threads=(limit : Int32) : Int32
+      @thread_quota.limit = limit
+    end
+
+    # Instances, of components and core modules, that instantiating one component
+    # may create. A small component can ask for any number by nesting.
+    def max_instances : Int32
+      @instances.limit
+    end
+
+    # Changes `#max_instances`.
+    def max_instances=(limit : Int32) : Int32
+      @instances.limit = limit
+    end
+
+    # :nodoc:
+    getter handles = Quota.new("handles", 1_000_000)
+
+    # :nodoc:
+    getter instances = Quota.new("instances", 10_000)
+
+    @thread_quota = Quota.new("threads", 10_000)
+
     # :nodoc:
     getter waiting = [] of GuestThread
 
@@ -189,12 +230,40 @@ module Awsm::Component
 
     # :nodoc:
     def track(thread : GuestThread) : Nil
+      @thread_quota.take
       @threads << thread
     end
 
     # :nodoc:
     def untrack(thread : GuestThread) : Nil
       @threads.delete(thread)
+      @thread_quota.give_back
+    end
+
+    # :nodoc:
+    # Counts the instances that the block creates.
+    def instantiating(& : -> T) : T forall T
+      @instances = Quota.new("instances", @instances.limit)
+      ::Awsm::Runtime::Meter.use(::Awsm::Runtime::Meter.current? || new_meter) { yield }
+    end
+
+    # :nodoc:
+    # Instructions for a call by the host, or nil if they are not limited.
+    def new_meter : ::Awsm::Runtime::Meter?
+      @limits.max_instructions.try { |limit| ::Awsm::Runtime::Meter.new(limit) }
+    end
+
+    # :nodoc:
+    # Makes the current call pay for host work that takes about as long as
+    # *instructions*.
+    def pay(instructions : UInt64) : Nil
+      ::Awsm::Runtime::Meter.current?.try(&.pay(instructions)) if instructions > 0
+    end
+
+    # :nodoc:
+    # Like `#pay`, for reading or writing that many bytes.
+    def pay_for_bytes(count : UInt64) : Nil
+      pay(count // ::Awsm::Runtime::Activation::WorkUnit::Bytes.value)
     end
 
     # :nodoc:
@@ -269,9 +338,11 @@ module Awsm::Component
     end
 
     # :nodoc:
-    # Queues work to run inside the store.
+    # Queues work to run inside the store, on whatever fiber drives it. If a guest
+    # caused it, it uses up the instructions of the same call.
     def submit(&job : ->) : Nil
-      @jobs_lock.write { @jobs << job }
+      meter = ::Awsm::Runtime::Meter.current?
+      @jobs_lock.write { @jobs << -> { ::Awsm::Runtime::Meter.use(meter) { job.call } } }
     end
 
     private def next_job : Callback?

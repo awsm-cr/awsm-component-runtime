@@ -24,8 +24,8 @@ module Awsm::Component
       implementer = ->(type : Types::ResourceType) { implements?(type) }
       {Abi::Layout::Compiler.new(false, implementer), Abi::Layout::Compiler.new(true, implementer)}
     end
-    getter handles = HandleTable(HandleEntry).new("handle")
-    getter threads = HandleTable(GuestThread).new("thread")
+    getter handles : HandleTable(HandleEntry)
+    getter threads : HandleTable(GuestThread)
 
     # Resource types visible in this instance, keyed by their static type.
     getter resources = {} of Types::ResourceType => ResourceBinding
@@ -36,6 +36,9 @@ module Awsm::Component
     property exclusive_thread : GuestThread?
 
     def initialize(@store : Store)
+      @store.instances.take
+      @handles = HandleTable(HandleEntry).new("handle", @store.handles)
+      @threads = HandleTable(GuestThread).new("thread", @store.handles)
     end
 
     def check_may_leave : Nil
