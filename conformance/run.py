@@ -16,6 +16,10 @@ What runs depends on `--form`:
 In all forms but `binary`, `wasm-tools validate` has to accept the components that
 are valid according to the suite, and reject those that are not.
 
+Other tools can use the suite with `--transform PROGRAM`. It gets the path of a
+file's commands and a directory, and writes equivalent binaries to the directory
+that run instead of the original ones.
+
 Needs `wasm-tools` on PATH (or WASM_TOOLS). The suite is pinned in SPEC_REF.
 """
 import argparse
@@ -100,6 +104,7 @@ class File:
     def __init__(self, options, tools, name, source, path):
         self.runner = os.path.abspath(options.runner)
         self.form = options.form
+        self.transform = options.transform
         self.timeout = options.timeout
         self.tools = tools
         self.name = name
@@ -109,6 +114,7 @@ class File:
         self.failures = []
         # How many components were given to awsm, or taken from it, as text.
         self.texts = 0
+        self.replaced = 0
 
     def command(self, *arguments):
         return subprocess.run(arguments, capture_output=True, timeout=self.timeout)
@@ -122,7 +128,9 @@ class File:
     def run(self):
         replacements = ""
         try:
-            if self.form == "source":
+            if self.transform:
+                replacements = self.replace()
+            elif self.form == "source":
                 replacements = self.split()
             elif self.form == "printed":
                 replacements = self.print_with_tools()
@@ -130,11 +138,19 @@ class File:
                 replacements = self.print_with_awsm()
         except subprocess.TimeoutExpired as error:
             self.failures.append((("process", 0), "TIMEOUT", str(error)))
-        encoded = "" if self.form == "binary" else fresh(self.path, "encoded")
+        encoded = "" if self.form == "binary" and not self.transform else fresh(self.path, "encoded")
         self.execute(replacements, encoded)
         if encoded:
             self.validate(encoded)
         return self
+
+    def replace(self):
+        directory = fresh(self.path, "replaced")
+        process = self.command(self.transform, self.path, directory)
+        if process.returncode:
+            self.failures.append((("transform", 0), "ERROR", error_of(process)))
+        self.replaced = len(os.listdir(directory))
+        return directory
 
     def split(self):
         directory = fresh(self.path, "source")
@@ -211,6 +227,7 @@ def main():
     parser.add_argument("runner", help="binary built from conformance/wast_runner.cr")
     parser.add_argument("--work", default=os.path.join(HERE, ".work"), help="cache directory")
     parser.add_argument("--form", choices=FORMS, default="binary", help="what to run")
+    parser.add_argument("--transform", type=os.path.abspath, help="program that makes replacements of the binaries")
     parser.add_argument("--filter", default="", help="only files whose name contains this")
     parser.add_argument("--timeout", type=float, default=30, help="seconds per file")
     parser.add_argument("-j", type=int, default=os.cpu_count(), help="parallel processes")
@@ -221,10 +238,12 @@ def main():
     files = convert(fetch(options.work), options.work, tools)
     files = {name: path for name, path in files.items() if options.filter in name}
     total, failed, got, texts = collections.Counter(), collections.Counter(), set(), 0
+    replaced = 0
     with futures.ThreadPoolExecutor(options.j) as pool:
         run = lambda item: File(options, tools, item[0], *item[1]).run()
         for file in pool.map(run, files.items()):
             texts += file.texts
+            replaced += file.replaced
             total.update(command["type"] for command in file.commands)
             failed.update(kind for kind, _ in {key for key, _, _ in file.failures})
             for (kind, line), status, message in file.failures:
@@ -237,6 +256,8 @@ def main():
     print(f"{'TOTAL':22}{sum(total.values()) - sum(failed.values()):7}/{sum(total.values())}")
     if texts:
         print(f"{texts} components as text")
+    if options.transform:
+        print(f"{replaced} components replaced")
     excluded = {entry for entry in EXCLUDED if entry.rsplit(":", 2)[0] in files}
     for entry in sorted(got - excluded):
         print("FAILURE", entry)
