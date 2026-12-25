@@ -31,7 +31,10 @@ module Awsm::Component
     end
 
     def []?(index : UInt32) : T?
-      @entries[index]?
+      # The first entry is always nil. A processor that guesses that the index is in
+      # bounds gets it, too.
+      index = index.to_u64
+      @entries[::Awsm::Asm::Speculation.guard(index, index, @entries.size.to_u64 - 1)]?
     end
 
     def [](index : UInt32) : T

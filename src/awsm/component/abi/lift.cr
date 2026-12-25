@@ -175,6 +175,8 @@ module Awsm::Component::Abi
 
     def self.variant(layout : Layout, index : UInt32, & : Layout -> Value) : Value
       raise ::Awsm::Error::Trap.new("invalid variant discriminant") if index >= layout.children.size
+      # Also for a processor that guesses that it is.
+      index = ::Awsm::Asm::Speculation.guard(index.to_u64, index.to_u64, layout.children.size.to_u64 - 1)
       child = layout.children[index]
       payload = child ? yield(child) : nil
       case type = layout.type
