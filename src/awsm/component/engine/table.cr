@@ -5,16 +5,28 @@ module Awsm::Component
     property limit : Int32
     getter used = 0
 
-    def initialize(@noun : String, @limit : Int32)
+    # *claim* accounts for their memory, if that is limited.
+    def initialize(@noun : String, @limit : Int32, @claim : ::Awsm::Runtime::Space::Claim? = nil)
     end
 
-    def take : Nil
+    # Counts another one, which takes this many *bytes*.
+    def take(bytes : UInt64 = 0_u64) : Nil
       raise ::Awsm::Error::Trap.new("the store has no room for more than #{@limit} #{@noun}") if @used >= @limit
+      if (claim = @claim) && !claim.grow(bytes)
+        raise ::Awsm::Error::Trap.new("the memory budget of the store has no room for more #{@noun}")
+      end
       @used += 1
     end
 
-    def give_back : Nil
+    # Ends what `#take` began, with the same *bytes*.
+    def give_back(bytes : UInt64 = 0_u64) : Nil
+      @claim.try(&.shrink(bytes))
       @used -= 1
+    end
+
+    # Ends all of them. There can be no more if their memory is limited.
+    def close : Nil
+      @claim.try(&.close)
     end
   end
 
@@ -24,7 +36,11 @@ module Awsm::Component
     @limit : Atomic(Int32)
     @used = Atomic(Int32).new(0)
 
-    def initialize(@noun : String, limit : Int32)
+    # What a thread takes for its stacks and itself, roughly.
+    private SIZE = 128_u64 * 1024
+
+    # *claim* accounts for their memory, if that is limited.
+    def initialize(@noun : String, limit : Int32, @claim : ::Awsm::Runtime::Space::Claim? = nil)
       @limit = Atomic(Int32).new(limit)
     end
 
@@ -37,13 +53,23 @@ module Awsm::Component
     end
 
     def take : Nil
-      return if @used.add(1) < limit
-      give_back
-      raise ::Awsm::Error::Trap.new("the store has no room for more than #{limit} #{@noun}")
+      if @used.add(1) >= limit
+        @used.sub(1)
+        raise ::Awsm::Error::Trap.new("the store has no room for more than #{limit} #{@noun}")
+      end
+      return if (claim = @claim).nil? || claim.grow(SIZE)
+      @used.sub(1)
+      raise ::Awsm::Error::Trap.new("the memory budget of the store has no room for more #{@noun}")
     end
 
     def give_back : Nil
+      @claim.try(&.shrink(SIZE))
       @used.sub(1)
+    end
+
+    # Ends all of them. No other thread may use this at the same time.
+    def close : Nil
+      @claim.try(&.close)
     end
   end
 
@@ -59,6 +85,12 @@ module Awsm::Component
       @free = [] of UInt32
     end
 
+    # Bytes that an entry takes, roughly. The host may keep a buffer for each
+    # resource it gives to a guest.
+    protected def self.size_of(entry) : UInt64
+      entry.is_a?(ResourceHandle) && entry.type.is_a?(HostResourceType) ? 65_536_u64 : 256_u64
+    end
+
     def []?(index : UInt32) : T?
       # The first entry is always nil. A processor that guesses that the index is in
       # bounds gets it, too.
@@ -71,7 +103,7 @@ module Awsm::Component
     end
 
     def add(entry : T) : UInt32
-      @quota.take
+      @quota.take(HandleTable.size_of(entry))
       if index = @free.pop?
         @entries[index] = entry
         return index
@@ -84,7 +116,7 @@ module Awsm::Component
     def remove(index : UInt32) : T
       entry = self[index]
       @entries[index] = nil
-      @quota.give_back
+      @quota.give_back(HandleTable.size_of(entry))
       @free << index
       entry
     end

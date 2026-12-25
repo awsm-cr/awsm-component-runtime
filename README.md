@@ -105,6 +105,8 @@ A trap, deadlock or failed host function ends the whole store. The call raises t
 
 Limits given to `Store.new` apply to each core instance, except for `max_instructions`: that is for everything a call by the host sets off, in other components, threads and callbacks too, and copying values between components counts by their size. Time that a guest spends waiting for the host does not count. `Store#max_call_size` bounds what the arguments or the result of one call from a guest may take in host memory, 256 MiB unless you change it: many entries of a list can refer to the same guest memory, which the host has to copy for each.
 
+To limit the memory of several stores together, give them the same `Awsm::Runtime::MemoryBudget` with `Store.new(memory_budget: budget)`. Call `Store#close` when you are done with one, so that others can use its share.
+
 A store has limits of its own, which trap when exceeded and can be changed before instantiating anything:
 
 | Property | Bounds | Default |

@@ -58,18 +58,35 @@ module Awsm::Component::Abi
     HEADER = 64
 
     @spent = 0_u64
+    # Accounts for what does not fit in `UNCLAIMED`, once there is any.
+    @claim : ::Awsm::Runtime::Space::Claim?
+    @claimed = 0_u64
+
+    # Bytes for which it is not worth asking whether there is memory.
+    private UNCLAIMED = 65_536_u64
 
     # Counts host memory for lifted values. Traps when it is too much for a call.
     def spend(bytes : UInt64) : Nil
       @instance.store.pay_for_bytes(bytes)
       @spent += bytes
+      claim(@spent - UNCLAIMED - @claimed) if @spent > UNCLAIMED + @claimed
       return if @spent <= @instance.store.max_call_size
       raise ::Awsm::Error::Trap.new("the values of a call take more than #{@instance.store.max_call_size} bytes of host memory")
+    end
+
+    private def claim(bytes : UInt64) : Nil
+      claim = @claim ||= @instance.store.core.claim? || return
+      # In steps, since this may be about one of many small values.
+      bytes = Math.max(bytes, UNCLAIMED)
+      raise ::Awsm::Error::Trap.new("the memory budget of the store has no room for the values of a call") unless claim.grow(bytes)
+      @claimed += bytes
     end
 
     # Starts to count for another call.
     def reset_spending : Nil
       @spent = 0_u64
+      @claim.try(&.shrink(@claimed))
+      @claimed = 0_u64
     end
 
     # The bit that marks a `latin1+utf16` length as UTF-16.

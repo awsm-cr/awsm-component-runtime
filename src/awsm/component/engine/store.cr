@@ -57,12 +57,12 @@ module Awsm::Component
     end
 
     # :nodoc:
-    getter handles = Quota.new("handles", 1_000_000)
+    getter handles : Quota
 
     # :nodoc:
     getter instances = Quota.new("instances", 10_000)
 
-    @thread_quota = ThreadQuota.new("threads", 10_000)
+    @thread_quota : ThreadQuota
 
     # :nodoc:
     getter! parallel_threads : ParallelThreads
@@ -85,13 +85,18 @@ module Awsm::Component
     @calls = Set(Completion).new.compare_by_identity
     @host_waits = Set(Completion).new.compare_by_identity
 
+    # *memory_budget* limits the memory of this and other stores together.
+    #
     # Threads that guests start to run in parallel, see
     # `Component.load(bytes,*,shared_everything)`, run in *thread_context*. With a
     # `Fiber::ExecutionContext::Parallel` they run on several of the operating
     # system's. nil is wherever they are started from.
-    def initialize(@limits : ::Awsm::Runtime::ExecutionLimits = ::Awsm::Runtime::ExecutionLimits.default, *,
+    def initialize(@limits : ::Awsm::Runtime::ExecutionLimits = ::Awsm::Runtime::ExecutionLimits.default,
+                   memory_budget : ::Awsm::Runtime::MemoryBudget? = nil, *,
                    thread_context : Fiber::ExecutionContext? = nil)
-      @core = ::Awsm::Runtime::Store.new
+      @core = ::Awsm::Runtime::Store.new(memory_budget)
+      @handles = Quota.new("handles", 1_000_000, @core.claim?)
+      @thread_quota = ThreadQuota.new("threads", 10_000, @core.claim?)
       @parallel_threads = ParallelThreads.new(self, @thread_quota, thread_context)
     end
 
@@ -159,8 +164,14 @@ module Awsm::Component
     # Terminates all blocked tasks and prevents further use. Waits for threads that
     # run in parallel to end, which they do soon.
     def close : Nil
-      exclusive { lock_down }
+      exclusive do
+        lock_down
+        @handles.close
+      end
       parallel_threads.wait
+      # Nobody starts or ends threads any more.
+      @thread_quota.close
+      @core.memory_budget.try(&.retire)
     end
 
     # :nodoc:

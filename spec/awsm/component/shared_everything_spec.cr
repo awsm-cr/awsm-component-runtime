@@ -190,6 +190,24 @@ describe "threads of components with the shared-everything-threads proposal" do
     end
   end
 
+  it "count for a memory budget until they end" do
+    budget = Awsm::Runtime::MemoryBudget.new(1_u64 << 20)
+    context = parallel
+    3.times do
+      store = Component::Store.new(memory_budget: budget, thread_context: context)
+      guest = Component::Linker.new.instantiate(store, GUEST)
+      expect_raises(Awsm::Error::Trap, "no room for more threads") do
+        20.times { |i| guest.call("start", 3_u32, i.to_u32 + 1) }
+      end
+      store.close
+    end
+    # Many more than fit at a time.
+    store = Component::Store.new(memory_budget: budget, thread_context: context)
+    guest = Component::Linker.new.instantiate(store, GUEST)
+    50.times { |i| guest.call("start", 0_u32, i.to_u32 + 1) }
+    store.close
+  end
+
   it "take turns without `shared`" do
     guest(&.call("cooperate").should(eq(11_u32)))
   end

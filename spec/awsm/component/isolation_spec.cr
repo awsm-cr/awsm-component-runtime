@@ -204,4 +204,39 @@ describe "Isolation of components" do
     result.receive.should be_a(Awsm::Runtime::Interrupted)
     Awsm::Component::Linker.new.instantiate(Awsm::Component::Store.new, component).call("run").should be_nil
   end
+
+  it "counts handles, threads and values for the memory budget" do
+    # Each run needs a thread. This makes a thousand handles as well.
+    handles = program("(core func $new (canon waitable-set.new))", {"new" => "(result i32)"}, <<-WAT)
+      (func (export "run") (local $i i32)
+        (loop (drop (call $new)) (br_if 0 (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 1))) (i32.const 1000)))))
+      WAT
+    # Passes a text of 1 MiB to the host.
+    values = <<-WAT
+      (component
+        (import "take" (func $take (param "text" string)))
+        (core module $memory (memory (export "memory") 16))
+        (core instance $memory (instantiate $memory))
+        (core func $take (canon lower (func $take) (memory (core memory $memory "memory"))))
+        (core module $m
+          (import "" "take" (func $take (param i32 i32)))
+          (func (export "run") (call $take (i32.const 0) (i32.const 0x100000))))
+        (core instance $i (instantiate $m (with "" (instance (export "take" (func $take))))))
+        (func (export "run") (canon lift (core func $i "run"))))
+      WAT
+    linker = Awsm::Component::Linker.new
+    linker.func("take") { |_| nil }
+    try = ->(wat : String, budget : Awsm::Runtime::MemoryBudget) do
+      store = Awsm::Component::Store.new(memory_budget: budget)
+      linker.instantiate(store, Awsm::Component.load(Awsm::Component::Text::Parser.parse(wat))).call("run")
+      store.close
+    end
+    {handles => {200_000, "no room for more handles"}, values => {1_800_000, "no room for the values of a call"}}.each do |wat, (small, message)|
+      expect_raises(Awsm::Error::Trap, message) { try.call(wat, Awsm::Runtime::MemoryBudget.new(small.to_u64)) }
+      budget = Awsm::Runtime::MemoryBudget.new(16_u64 << 20)
+      # It is not used up by those that ended.
+      50.times { try.call(wat, budget) }
+    end
+    expect_raises(Awsm::Error::Trap, "no room for more threads") { try.call(handles, Awsm::Runtime::MemoryBudget.new(1000_u64)) }
+  end
 end
