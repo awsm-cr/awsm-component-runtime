@@ -34,4 +34,14 @@ module Awsm::Component
       super("guest thread was terminated")
     end
   end
+
+  # :nodoc:
+  # Runs the block, which makes something of what the function *export* returned. Its
+  # type is up to the component. Raises `LinkError` if it is not what the block takes
+  # it for.
+  def self.interpret(export : String, & : -> T) : T forall T
+    yield
+  rescue TypeCastError
+    raise LinkError.new("the component exports `#{export}` with another type than its interface has")
+  end
 end
