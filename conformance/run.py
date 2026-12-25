@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Runs the official Component Model test suite against awsm.
 
-Every command in every .wast file is accounted for, and has to pass unless it is
-in EXCLUDED, which has to fail. Each file runs in its own process, so a crash or
-hang fails that file's remaining commands instead of hiding them.
+Every command in every .wast file is accounted for, and has to pass. Each file runs
+in its own process, so a crash or hang fails that file's remaining commands instead
+of hiding them. There is deliberately no list of known failures.
 
 What runs depends on `--form`:
 
@@ -37,14 +37,6 @@ SPEC_REF = "5a1a972d35f3583bc818577cf787ecf21f8bc0a2"
 # Everything but future syntax for names, which the suite expects to be rejected.
 FEATURES = "all,-cm-nested-names"
 FORMS = ["binary", "reencode", "source", "printed", "print"]
-
-# The commands that fail, with the reason.
-EXCLUDED = {
-    # Expects a validation error for a component with a shared memory. That is
-    # part of the threads proposal. Core WebAssembly 3.0, which awsm implements,
-    # has no such memories, so that awsm rejects the flag as malformed.
-    "validation/instantiation:422:assert_invalid",
-}
 
 
 def git(directory, *args):
@@ -258,14 +250,11 @@ def main():
         print(f"{texts} components as text")
     if options.transform:
         print(f"{replaced} components replaced")
-    excluded = {entry for entry in EXCLUDED if entry.rsplit(":", 2)[0] in files}
-    for entry in sorted(got - excluded):
+    for entry in sorted(got):
         print("FAILURE", entry)
-    for entry in sorted(excluded - got):
-        print("PASSES (remove from EXCLUDED)", entry)
-    if got != excluded:
+    if got or not total:
         return 1
-    print(f"OK, with {len(excluded)} documented exclusion" if excluded else "OK")
+    print("OK")
     return 0
 
 

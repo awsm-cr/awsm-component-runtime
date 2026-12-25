@@ -107,7 +107,7 @@ Limits given to `Store.new` apply to each core instance. `Store#max_call_size` b
 
 ## Conformance
 
-`conformance/` runs the official test suite, in binary and in text form; see [its README](conformance/README.md) for the single exclusion.
+`conformance/` runs the whole official test suite, in binary and in text form; see [its README](conformance/README.md).
 
 Not supported: `shared-everything-threads`.
 

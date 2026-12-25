@@ -24,6 +24,4 @@ This needs `wasm-tools` 1.264.0 and fetches the suite at a pinned commit. `--for
 
 Components that have no text are used as binaries in the last two forms: the malformed ones, and in `print` the invalid ones that awsm does not decode. The runner prints how many were used as text.
 
-## Exclusion
-
-Everything passes but `validation/instantiation.wast:422`, which expects a validation error for a component with a shared memory. That is part of the threads proposal. Core WebAssembly 3.0, which awsm implements, does not have such memories, so awsm rejects the flag as malformed. A run fails if anything else fails, or if this passes.
+Every command has to pass. There is no list of known failures.
