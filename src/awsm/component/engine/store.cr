@@ -384,6 +384,9 @@ module Awsm::Component
       spawn(name: "awsm event loop") { drive_until(nil) }
     end
 
+    # How many jobs and threads run before other fibers of the host get a chance.
+    private TURNS_BEFORE_YIELD = 64
+
     # Drives the event loop until the completion is reached, or until there is
     # nothing left to do. Returns the outcome of the completion.
     private def drive_until(done : Completion?) : Nil
@@ -406,8 +409,15 @@ module Awsm::Component
     end
 
     private def drive(done : Completion?) : Nil
+      turns = 0
       until done.try(&.done?)
-        next if turn(done)
+        if turn(done)
+          # A thread and this fiber wake each other. The scheduler only looks for
+          # finished input and output, and timers, once no fiber can run. So a guest
+          # that polls for these would wait forever.
+          Fiber.yield if (turns &+= 1) % TURNS_BEFORE_YIELD == 0
+          next
+        end
         detect_deadlock
         break
       end
