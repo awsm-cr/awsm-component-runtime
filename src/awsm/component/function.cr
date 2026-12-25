@@ -190,7 +190,7 @@ module Awsm::Component
       end
       operation = Operation.new
       definition, store = @definition, @store
-      store.start_host_operation(name, -> { definition.invoke(operation.caller(store), args) }) do |result|
+      store.start_host_operation(name, -> { operation.run(definition, store, args) }) do |result|
         if operation.cancelled?
           Component.release(store, result)
         else
@@ -206,8 +206,14 @@ module Awsm::Component
       @cancelled = Atomic(Bool).new(false)
       @finished = false
 
-      def caller(store : Store) : Caller
-        Caller.new(store, pointerof(@cancelled))
+      # Once a call is cancelled, the guest may drop what it lent to the call. So the
+      # function must not start any more, and may fail by using such a handle.
+      def run(function : HostFunction, store : Store, args : Array(Value)) : Array(Value)
+        return [] of Value if cancelled?
+        function.invoke(Caller.new(store, pointerof(@cancelled)), args)
+      rescue ex : ValueError
+        raise ex unless cancelled?
+        [] of Value
       end
 
       def cancelled? : Bool
