@@ -40,6 +40,22 @@ describe Awsm::Component::Linker do
     expect_raises(Component::LinkError, "has type func(name: u32)") { wrong.instance }
   end
 
+  it "links functions that are imported directly" do
+    component = Component.load(Component::Text::Parser.parse(<<-WAT))
+      (component
+        (import "double" (func $double (param "n" u32) (result u32)))
+        (import "wait" (func $wait async (result u32)))
+        (export "run" (func $double))
+        (export "rest" (func $wait)))
+      WAT
+    linker = Component::Linker.new
+      .func("double") { |_, args| args[0].as(UInt32) * 2 }
+      .concurrent_func("wait") { |_, _| 7_u32 }
+    instance = linker.instantiate(Component::Store.new, component)
+    instance.call("run", 4_u32).should eq 8_u32
+    instance.call("rest").should eq 7_u32
+  end
+
   it "offers the exports of an instance to other components" do
     guest = Guest.new
     linker = Component::Linker.new.instance(guest.instance)
