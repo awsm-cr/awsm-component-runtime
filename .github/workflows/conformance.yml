@@ -1,0 +1,61 @@
+name: Component Model
+
+# Runs the testsuite of the Component Model.
+# Other shards call this to test their changes as part of awsm:
+#
+#     jobs:
+#       conformance:
+#         uses: awsm-cr/awsm-component-runtime/.github/workflows/conformance.yml@main
+#         with:
+#           shard: awsm-component-ast
+
+on:
+  workflow_call:
+    inputs:
+      shard:
+        description: Name of the calling shard, which replaces the released one
+        type: string
+        default: ""
+
+jobs:
+  testsuite:
+    name: Component Model test suite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: awsm-cr/awsm-component-runtime
+          ref: ${{ inputs.shard == '' && github.sha || 'main' }}
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+      - uses: bytecodealliance/actions/wasm-tools/setup@v1
+        with:
+          version: 1.264.0
+      - run: shards install
+      - uses: actions/checkout@v4
+        if: inputs.shard != ''
+        with:
+          path: .shard
+      - name: Use the shard under test
+        if: inputs.shard != ''
+        env:
+          SHARD: ${{ inputs.shard }}
+        run: |
+          test -e "lib/$SHARD"
+          rm -rf "lib/$SHARD"
+          ln -s "$GITHUB_WORKSPACE/.shard" "lib/$SHARD"
+      - run: crystal build conformance/wast_runner.cr -o wast_runner
+      - run: crystal build conformance/run.cr -o run_suite
+      - run: ./run_suite ./wast_runner --form binary -v
+      - run: ./run_suite ./wast_runner --form reencode -v
+      - run: ./run_suite ./wast_runner --form source -v
+      - run: ./run_suite ./wast_runner --form printed -v
+      - run: ./run_suite ./wast_runner --form print -v
+      - run: crystal build conformance/shared_everything.cr -o shared_everything
+      - run: crystal run conformance/run_shared_everything.cr -- ./shared_everything
