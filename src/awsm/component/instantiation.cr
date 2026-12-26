@@ -81,6 +81,9 @@ module Awsm::Component
     end
 
     private def import(item : Item, entity : Types::Entity) : Nil
+      if entity.is_a?(Types::ValueEntity) && (index = entity.equal_to) && @values[index] != item.as(ValueItem).value
+        raise LinkError.new("an imported value is not equal to value #{index}, as it has to be")
+      end
       bind(entity, item)
       add(Types.sort(entity), item)
     end

@@ -239,4 +239,39 @@ describe "Isolation of components" do
     end
     expect_raises(Awsm::Error::Trap, "no room for more threads") { try.call(handles, Awsm::Runtime::MemoryBudget.new(1000_u64)) }
   end
+
+  it "takes no longer for values of types with many cases" do
+    labels = Array.new(40_000) { |i| %["a#{i}"] }.join(' ')
+    started = Time.instant
+    run(<<-WAT)
+      (component
+        (type $label (enum #{labels}))
+        (component $inner
+          (alias outer 1 $label (type $label'))
+          (import "label" (type $label (eq $label')))
+          (core module $m
+            (memory (export "memory") 8)
+            (func (export "realloc") (param i32 i32 i32 i32) (result i32) (i32.const 0))
+            (func (export "take") (param i32 i32) (if (i32.ne (local.get 1) (i32.const 200000)) (then unreachable))))
+          (core instance $m (instantiate $m))
+          (func (export "take") (param "labels" (list $label))
+            (canon lift (core func $m "take") (memory (core memory $m "memory")) (realloc (core func $m "realloc")))))
+        (instance $inner (instantiate $inner (with "label" (type $label))))
+        (core module $memory (memory (export "memory") 8))
+        (core instance $memory (instantiate $memory))
+        (core func $take (canon lower (func $inner "take") (memory (core memory $memory "memory"))))
+        (core module $m
+          (import "" "memory" (memory 8))
+          (import "" "take" (func $take (param i32 i32)))
+          (func (export "run") (local $i i32)
+            (loop
+              (i32.store16 (local.get $i) (i32.const 39999))
+              (br_if 0 (i32.lt_u (local.tee $i (i32.add (local.get $i) (i32.const 2))) (i32.const 400000))))
+            (call $take (i32.const 0) (i32.const 200000))))
+        (core instance $i (instantiate $m (with "" (instance (export "memory" (memory $memory "memory")) (export "take" (func $take))))))
+        (func (export "run") (canon lift (core func $i "run"))))
+      WAT
+    # Neither time nor memory grows with the cases for each value.
+    (Time.instant - started).should be < 10.seconds
+  end
 end

@@ -104,6 +104,29 @@ module Awsm::Component::Abi
       end
     end
 
+    # Raises `ValueError` unless *value*, which is none that belongs to an instance, has
+    # the right type.
+    def self.check(layout : Layout, value : Value) : Nil
+      case layout.form
+      in .scalar? then scalar(layout, value)
+      in .flags?  then flags(layout, value)
+      in .string?
+        mismatch(layout, value) unless value.is_a?(String | Values::EncodedString)
+        raise ValueError.new("string is not valid UTF-8") if value.is_a?(String) && !value.valid_encoding?
+      in .list?, .fixed_list?
+        items = items(layout, value)
+        length = layout.type.as(Types::ListType).length if layout.form.fixed_list?
+        raise ValueError.new("expected #{length} elements, got #{items.size}") unless length.nil? || items.size == length
+        items.each { |item| check(layout.child(0), item) } if items.is_a?(Array)
+      in .record? then fields(layout, value) { |child, item, _| check(child, item) }
+      in .variant?
+        index, payload = variant(layout, value)
+        layout.children[index].try { |child| check(child, payload.as(Value)) }
+      in .own?, .borrow?, .representation?, .stream?, .future?, .error_context?
+        mismatch(layout, value)
+      end
+    end
+
     # The bits of a scalar, extended to 32 or 64 bits as core values are.
     def self.scalar(layout : Layout, value : Value) : UInt64
       kind = layout.type.as(Types::PrimitiveType).kind
@@ -185,18 +208,15 @@ module Awsm::Component::Abi
       when Values::Result
         return {value.ok? ? 0 : 1, value.payload} if type.is_a?(Types::ResultType)
       when Values::Enum
-        return {find_case(type, type.labels.index(value.name), value.name), nil} if type.is_a?(Types::EnumType)
+        return {find_case(type, value.name), nil} if type.is_a?(Types::EnumType)
       when Values::Variant
-        case type
-        when Types::VariantType then return {find_case(type, type.cases.index { |item| item.name == value.name }, value.name), value.payload}
-        when Types::UnionType   then return {find_case(type, type.cases.index { |item| item.name == value.name }, value.name), value.payload}
-        end
+        return {find_case(type, value.name), value.payload} if type.is_a?(Types::VariantType | Types::UnionType)
       end
       mismatch(layout, value)
     end
 
-    private def self.find_case(type, index : Int32?, name : String) : Int32
-      index || raise ValueError.new("#{type} has no case #{name.inspect}")
+    private def self.find_case(type : Types::Cases, name : String) : Int32
+      type.case_index(name) || raise ValueError.new("#{type} has no case #{name.inspect}")
     end
 
     # Adds a handle to the guest's table and returns its index.

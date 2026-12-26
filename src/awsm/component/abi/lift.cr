@@ -7,7 +7,8 @@ module Awsm::Component::Abi
     def self.load(cx : Context, layout : Layout, pointer : UInt64) : Value
       # Strings and lists count their content themselves.
       unless layout.form.scalar? || layout.form.string? || layout.form.list? || layout.form.fixed_list?
-        cx.spend((Context::HEADER + layout.children.size * sizeof(Value)).to_u64)
+        items = layout.form.variant? ? 1 : layout.children.size
+        cx.spend((Context::HEADER + items * sizeof(Value)).to_u64)
       end
       case layout.form
       in .scalar?         then load_scalar(cx, layout, pointer)

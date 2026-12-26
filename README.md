@@ -29,7 +29,7 @@ instance.call("example:app/math@1.0.0#add", 1_u32, 2_u32) # => 3_u32
 
 `Awsm::Component.load` decodes and validates. A loaded component and a linker can be used with any number of stores. A **store** holds everything that belongs to a set of instances; it is the unit of isolation and lifetime.
 
-Names of interfaces match if their versions are semver-compatible: a definition of `wasi:clocks/monotonic-clock@0.2.3` satisfies an import of `@0.2.0` and the other way round. `Instance#call` finds exports by the same rule. Missing imports and imports of another kind or, if you state it, of another type than the component expects raise `LinkError` at instantiation.
+Names of interfaces match if their versions are semver-compatible: a definition of `wasi:clocks/monotonic-clock@0.2.3` satisfies an import of `@0.2.0` and the other way round. `Instance#call` finds exports by the same rule. Missing imports and imports of another kind or, if you state it, of another type than the component expects raise `LinkError` at instantiation. So do values that do not fit the type of an imported `value`.
 
 ## Values
 

@@ -56,7 +56,10 @@ module Awsm::Component
           return item
         end
       in Types::ValueEntity
-        return item if item.is_a?(ValueItem)
+        if item.is_a?(ValueItem)
+          linked(path) { Abi::Lowerer.check(Abi::Layout::Compiler.new(wide: false).compile(entity.type), item.value) }
+          return item
+        end
       in Types::ComponentType
         if item.is_a?(ComponentClosure)
           linked(path) { Subtyping.new.check(item.info.type, entity) }
@@ -68,7 +71,7 @@ module Awsm::Component
 
     private def linked(path : String, & : ->) : Nil
       yield
-    rescue ex : ::Awsm::Error::ValidationError
+    rescue ex : ::Awsm::Error::ValidationError | ValueError
       raise LinkError.new("import `#{path}`: #{ex.message}")
     end
 

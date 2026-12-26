@@ -187,8 +187,8 @@ module Awsm::Component::Canon
     end
 
     def thread_new_indirect(type : ::Awsm::Types::FuncType, table : ::Awsm::Runtime::Table)
-      define([Core::I32, type.params[0]], [Core::I32]) do |args|
-        index = args[0].to_u32!
+      define([table.type.index_type, type.params[0]], [Core::I32]) do |args|
+        index = args[0]
         trap("undefined element: thread start function index out of bounds") if index >= table.size
         function = @instance.store.core.function(table[index]) || trap("uninitialized element: thread start function is null")
         trap("start function does not match expected type") unless function.type == type
