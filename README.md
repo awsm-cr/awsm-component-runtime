@@ -8,6 +8,7 @@ Runs components of the **WebAssembly Component Model** in pure Crystal, includin
 dependencies:
   awsm-component-runtime:
     github: awsm-cr/awsm-component-runtime
+    version: ~> 0.1.0
 ```
 
 ## Running a component
