@@ -37,6 +37,8 @@ module Awsm::Component
     getter storage = StaticArray(UInt64, 2).new(0_u64)
 
     @ready : Proc(Bool)? = nil
+    # Whether the thread runs on a fiber that also has other things to do.
+    @inline = false
     @body : Proc(GuestThread, Nil)?
 
     # Threads share the instructions of the call by the host that caused them.
@@ -59,8 +61,26 @@ module Awsm::Component
 
     protected def run_inline : Nil
       @body = nil
+      @inline = true
       @fiber = Fiber.current
       @state = State::Running
+    end
+
+    # :nodoc:
+    # Makes a stand-in that is not in use any more one for the current fiber.
+    def reuse_inline(meter : ::Awsm::Runtime::Meter?) : Nil
+      @fiber = Fiber.current
+      @state = State::Running
+      @storage.fill(0_u64)
+      @meter = meter
+    end
+
+    # :nodoc:
+    # Forgets the fiber, which would otherwise be kept alive.
+    def finish_inline : Nil
+      @state = State::Exited
+      @fiber = nil
+      @meter = nil
     end
 
     def store_slot(slot : Int, value : UInt64) : Nil
@@ -145,6 +165,11 @@ module Awsm::Component
 
     # Blocks until resumed. Must be called on the thread's own fiber.
     def suspend(switch_to : GuestThread? = nil) : Nil
+      if @inline
+        stop_waiting if @state.waiting?
+        @state = State::Running
+        raise ::Awsm::Error::Trap.new("cannot block a synchronous task before returning")
+      end
       @state = State::Suspended unless @state.waiting?
       @pauses.send(Pause.new(switch_to))
       raise ThreadKilled.new if @signals.receive.kill?

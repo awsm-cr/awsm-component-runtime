@@ -132,6 +132,33 @@ module Awsm::Component
       result
     end
 
+    # :nodoc:
+    # Like `#exclusive`, but on the calling fiber. An exception ends the store, unless
+    # a host function made the call, whose caller learns of it.
+    def directly(& : -> T) : T forall T
+      raise LockedDown.new if @locked_down
+      return yield if inside?
+      # Waits for its turn when another fiber runs the store.
+      while @driving.swap(true)
+        exclusive { }
+      end
+      @driver = Fiber.current
+      begin
+        raise LockedDown.new if @locked_down
+        yield
+      rescue ex : LockedDown
+        raise ex
+      rescue ex
+        ex = cause(ex)
+        lock_down(ex)
+        raise ex
+      ensure
+        @driver = nil
+        @driving.set(false)
+        drive_in_background if jobs?
+      end
+    end
+
     # Destroys an owned handle held by the host.
     def drop(resource : Resource) : Nil
       raise ValueError.new("only owned handles can be dropped") unless resource.own?

@@ -192,7 +192,19 @@ module Awsm::Component
       @functions << LiftedFunction.new("func #{@functions.size}", type, core, options, @state, @state.signature(type, :lift, options))
     end
 
+    # Whether the function can never suspend the thread that calls it. Host functions
+    # may block its fiber, which is something else.
+    private def immediate?(definition : AST::CoreFuncCanon) : Bool
+      case definition
+      when AST::CanonLower                           then !definition.options.async
+      when AST::CanonTyped                           then definition.builtin.resource_new? || definition.builtin.resource_rep? || definition.builtin.resource_drop?
+      when AST::CanonContext, AST::CanonErrorContext then true
+      else                                                false
+      end
+    end
+
     private def builtin(definition : AST::CoreFuncCanon, note) : ::Awsm::Runtime::Function
+      @state.suspends = true unless immediate?(definition)
       case definition
       in AST::CanonLower
         Canon::Lowering.new(@functions[definition.func], note.as(Types::FuncType), options(definition.options), @state).function

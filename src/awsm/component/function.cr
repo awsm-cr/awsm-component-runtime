@@ -51,6 +51,26 @@ module Awsm::Component
       -> { task.request_cancellation }
     end
 
+    # The function for direct calls, or nil if it needs a fiber or values that these
+    # do not support.
+    getter direct : DirectFunction? { DirectFunction.new(@type, @core, @options, @instance, @signature) if direct? }
+
+    private def direct? : Bool
+      return false if @type.async? || @options.async? || @options.wide? || @instance.suspends?
+      return false if @signature.spill_params? || !@options.string_encoding.utf8?
+      @signature.params.none? { |layout| handles?(layout) } && !@signature.result.try { |layout| handles?(layout) }
+    end
+
+    # Whether values contain handles, which have to be entered into tables.
+    private def handles?(layout : Abi::Layout) : Bool
+      case layout.form
+      in .own?, .borrow?, .representation?, .stream?, .future?, .error_context? then true
+      in .scalar?, .string?, .flags?                                            then false
+      in .list?, .fixed_list?, .record?, .variant?
+        layout.children.any? { |child| child && handles?(child) }
+      end
+    end
+
     private def run(task : Task) : Nil
       return unless task.enter
       args = Abi::Lowerer.params(Abi::Context.new(@options, @instance, task), @signature, task.start)

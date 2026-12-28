@@ -31,6 +31,9 @@ module Awsm::Component
     getter resources = {} of Types::ResourceType => ResourceBinding
 
     property? may_leave = true
+
+    # Whether its code can use built-ins that suspend the thread that calls them.
+    property? suspends = false
     property backpressure = 0
     property num_waiting_to_enter = 0
     property exclusive_thread : GuestThread?

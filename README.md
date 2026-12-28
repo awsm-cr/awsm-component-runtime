@@ -51,6 +51,23 @@ Component values are checked strictly in both directions. Wrong values from the 
 
 `V` is `Awsm::Component::V`.
 
+## Frequent calls
+
+`Instance#call` checks and converts values, and gives each call a fiber of its own, which takes about a microsecond and some kilobytes of garbage. For functions that are called for every request or message, `Instance#direct` avoids both: such a call takes about a tenth of a microsecond and allocates nothing. In exchange, you pass arguments as the Canonical ABI flattens them, and read larger results from the guest's memory:
+
+```crystal
+# matches: func(key: string, body: option<list<u8>>) -> bool;
+matches = instance.direct("example:app/filter#matches")
+
+matches.call do |call|
+  call.push("orders.eu")
+  call.push_none(2) # an option without a list, which would take two core values
+  call.run == 1
+end
+```
+
+It is there for functions that are not `async`, in components that cannot suspend threads, without resources, streams, futures and `error-context`s in the type. `Instance#direct` raises `ValueError` for others.
+
 ## Host functions
 
 The block receives a `Caller` and the arguments, and returns the result, or nil if there is none. Host state goes with the store:

@@ -70,6 +70,15 @@ module Awsm::Component
       self[path]?.as?(Types::ResourceType)
     end
 
+    # The function exported at this path for frequent calls. Raises `ValueError` if it
+    # cannot be called that way: it must not be `async`, belong to a component that
+    # uses built-ins that suspend threads, have resources, streams, futures or
+    # `error-context`s among its parameters or in its result, or take more than 16 core
+    # values. The guest needs a 32-bit memory and strings in UTF-8.
+    def direct(path : String) : DirectFunction
+      func(path).as?(LiftedFunction).try(&.direct) || raise ValueError.new("#{path} cannot be called directly")
+    end
+
     # Calls the function exported at this path and waits for its result. Returns
     # nil for a function without result.
     #
