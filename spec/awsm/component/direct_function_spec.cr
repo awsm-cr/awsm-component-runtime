@@ -64,22 +64,27 @@ describe Awsm::Component::DirectFunction do
     result.should eq "n=xxx"
   end
 
-  it "does not allocate memory" do
-    guest = DirectGuest.new
-    join = guest.direct("join")
-    body = Bytes.new(100)
-    once = -> do
-      join.call do |call|
-        call.push("key")
-        call.push(1_u32)
-        call.push(body)
-        call.run
+  it "does not allocate memory, also with a limit for instructions" do
+    [nil, 100_000_u64].each do |limit|
+      guest = DirectGuest.new(Awsm::Runtime::ExecutionLimits.new(max_instructions: limit))
+      join = guest.direct("join")
+      body = Bytes.new(100)
+      once = -> do
+        join.call do |call|
+          call.push("key")
+          call.push(1_u32)
+          call.push(body)
+          call.run
+        end
       end
+      # While it is called, the function is compiled again, which does take memory.
+      allocated = Array.new(20) do
+        before = GC.stats.total_bytes
+        1000.times { once.call }
+        GC.stats.total_bytes - before
+      end
+      allocated.min.should be < 1000
     end
-    once.call
-    before = GC.stats.total_bytes
-    1000.times { once.call }
-    (GC.stats.total_bytes - before).should be < 50_000
   end
 
   it "checks the core values" do

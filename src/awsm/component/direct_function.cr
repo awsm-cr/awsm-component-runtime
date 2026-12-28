@@ -27,6 +27,7 @@ module Awsm::Component
     @unused : DirectCall?
     @realloc : ::Awsm::Runtime::PreparedCall?
     @post_return : ::Awsm::Runtime::PreparedCall?
+    @meter : ::Awsm::Runtime::Meter?
 
     # :nodoc:
     def initialize(@type : Types::FuncType, core : CoreFunction, @options : CanonOptions, @instance : InstanceState, @signature : Abi::Signature)
@@ -40,7 +41,7 @@ module Awsm::Component
     def call(& : DirectCall -> T) : T forall T
       store = @instance.store
       store.directly do
-        meter = ::Awsm::Runtime::Meter.current? || store.new_meter
+        meter = ::Awsm::Runtime::Meter.current? || fresh_meter
         call = @unused || DirectCall.new(@core, @realloc, @post_return, @options, @instance, @signature)
         @unused = nil
         previous = store.current_thread
@@ -57,6 +58,17 @@ module Awsm::Component
         end
         @unused = call
         result
+      end
+    end
+
+    # Like `Store#new_meter`, without allocating memory for each call.
+    private def fresh_meter : ::Awsm::Runtime::Meter?
+      limit = @instance.store.limits.max_instructions || return
+      if meter = @meter
+        meter.refill(limit)
+        meter
+      else
+        @meter = ::Awsm::Runtime::Meter.new(limit)
       end
     end
   end
