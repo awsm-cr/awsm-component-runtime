@@ -80,7 +80,7 @@ module Awsm::Component
       if (declared = function.type) && declared != actual
         raise LinkError.new("import `#{path}` has type #{declared}, but the component expects #{type}")
       end
-      function.is_a?(HostFunction) ? function.bind(@store, actual) : function
+      function.is_a?(HostFunction | DirectHostFunction) ? function.bind(@store, actual) : function
     end
 
     # Resources come first, since the types of functions refer to them.

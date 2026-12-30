@@ -9,6 +9,22 @@ module Awsm::Component::Abi
     MAX_BYTE_LENGTH = (1_u64 << 28) - 1
 
     def self.load(cx : Context, pointer : UInt64, tagged_units : UInt64) : Values::EncodedString
+      Values::EncodedString.new(*read(cx, pointer, tagged_units))
+    end
+
+    # The string with its encoding and its length in code units.
+    def self.read(cx : Context, pointer : UInt64, tagged_units : UInt64) : {String, Encoding, UInt32}
+      bytes, encoding, units = content(cx, pointer, tagged_units)
+      {decode(bytes, encoding), encoding, units}
+    end
+
+    # Raises what `#read` would, without copying the string unless it has to be decoded.
+    def self.check(cx : Context, pointer : UInt64, tagged_units : UInt64) : Nil
+      bytes, encoding, _ = content(cx, pointer, tagged_units)
+      decode(bytes, encoding) unless encoding.latin1? || (encoding.utf8? && Unicode.valid?(bytes))
+    end
+
+    private def self.content(cx, pointer : UInt64, tagged_units : UInt64) : {Bytes, Encoding, UInt32}
       units = tagged_units
       encoding, unit_size, align =
         case cx.options.string_encoding
@@ -31,8 +47,7 @@ module Awsm::Component::Abi
       end
       # Characters of other encodings take up to twice as much in UTF-8.
       cx.spend(encoding.utf8? ? length : length * 2)
-      bytes = cx.memory.slice(pointer, length)
-      Values::EncodedString.new(decode(bytes, encoding), encoding, units.to_u32)
+      {cx.memory.slice(pointer, length), encoding, units.to_u32}
     end
 
     private def self.decode(bytes : Bytes, encoding : Encoding) : String
@@ -90,6 +105,8 @@ module Awsm::Component::Abi
         when Values::EncodedString then value
         when String
           raise ValueError.new("string is not valid UTF-8") unless value.valid_encoding?
+          raise ValueError.new("string is too long") if value.bytesize > MAX_BYTE_LENGTH
+          return copy(cx, value.to_slice, 1_u32, value.bytesize.to_u32) if cx.options.string_encoding.utf8?
           Values::EncodedString.new(value, :utf8, value.bytesize.to_u32)
         else raise ValueError.new("expected a value of type string, got #{value.class}")
         end

@@ -68,8 +68,7 @@ module Awsm::Component
 
     # :nodoc:
     # Makes a stand-in that is not in use any more one for the current fiber.
-    def reuse_inline(meter : ::Awsm::Runtime::Meter?) : Nil
-      @fiber = Fiber.current
+    def reuse_inline(meter : ::Awsm::Runtime::Meter?, @fiber : Fiber = Fiber.current) : Nil
       @state = State::Running
       @storage.fill(0_u64)
       @meter = meter

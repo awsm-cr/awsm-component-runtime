@@ -207,7 +207,13 @@ module Awsm::Component
       @state.suspends = true unless immediate?(definition)
       case definition
       in AST::CanonLower
-        Canon::Lowering.new(@functions[definition.func], note.as(Types::FuncType), options(definition.options), @state).function
+        function = @functions[definition.func]
+        type, options = note.as(Types::FuncType), options(definition.options)
+        if function.is_a?(BoundDirectHostFunction)
+          Canon::DirectLowering.new(function, type, options, @state).function
+        else
+          Canon::Lowering.new(function, type, options, @state).function
+        end
       in AST::CanonTyped             then typed_builtin(definition.builtin, note)
       in AST::CanonTaskReturn        then @tasks.task_return(note.as(Types::ValueType?), options(definition.options))
       in AST::CanonSimple            then @tasks.simple(definition.builtin)

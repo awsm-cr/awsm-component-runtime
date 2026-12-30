@@ -62,13 +62,18 @@ module Awsm::Component::Abi
 
     # A list or map given by its pointer and length.
     def self.list(cx : Context, layout : Layout, pointer : UInt64, length : UInt64) : Value
+      check_list(cx, layout, pointer, length)
+      elements(cx, layout, pointer, length.to_u32)
+    end
+
+    # Raises unless the items are aligned and in bounds.
+    def self.check_list(cx : Context, layout : Layout, pointer : UInt64, length : UInt64) : Nil
       element = layout.child(0)
       raise ::Awsm::Error::Trap.new("list byte length exceeds the maximum") if length >= Layout::MAX_SIZE || length * element.size >= Layout::MAX_SIZE
       raise ::Awsm::Error::Trap.new("unaligned pointer") unless pointer.divisible_by?(element.align)
       bytes = length * element.size
       size = cx.memory.size
       raise ::Awsm::Error::Trap.new("list content out-of-bounds") if pointer > size || bytes > size - pointer
-      elements(cx, layout, pointer, length.to_u32)
     end
 
     private def self.elements(cx, layout, pointer, length : UInt32) : Value
@@ -125,7 +130,7 @@ module Awsm::Component::Abi
       cx.options.wide? ? bits(input) : bits(input).to_u32!.to_u64
     end
 
-    private def self.scalar(layout, bits : UInt64) : Value
+    def self.scalar(layout : Layout, bits : UInt64) : Value
       case layout.type.as(Types::PrimitiveType).kind
       when .bool? then bits.to_u32! != 0
       when .u8?   then bits.to_u8!

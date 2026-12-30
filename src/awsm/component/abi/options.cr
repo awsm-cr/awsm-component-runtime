@@ -4,6 +4,9 @@ module Awsm::Component
   class CoreFunction
     getter instance : ::Awsm::Runtime::Function
 
+    # For calls that should not allocate memory.
+    getter prepared : ::Awsm::Runtime::PreparedCall { ::Awsm::Runtime::PreparedCall.new(@instance) }
+
     def initialize(@instance : ::Awsm::Runtime::Function)
     end
 

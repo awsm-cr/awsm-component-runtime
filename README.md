@@ -53,7 +53,7 @@ Component values are checked strictly in both directions. Wrong values from the 
 
 ## Frequent calls
 
-`Instance#call` checks and converts values, and gives each call a fiber of its own, which takes about a microsecond and some kilobytes of garbage. For functions that are called for every request or message, `Instance#direct` avoids both: such a call takes about a tenth of a microsecond and allocates nothing. In exchange, you pass arguments as the Canonical ABI flattens them, and read larger results from the guest's memory:
+`Instance#call` checks and converts values, and gives each call a fiber of its own, which takes about a microsecond and some kilobytes of garbage. For functions that are called for every request or message, `Instance#direct` avoids both: such a call takes about a tenth of a microsecond and allocates nothing. In exchange, you pass arguments as the Canonical ABI flattens them:
 
 ```crystal
 # matches: func(key: string, body: option<list<u8>>) -> bool;
@@ -63,6 +63,25 @@ matches.call do |call|
   call.push("orders.eu")
   call.push_none(2) # an option without a list, which would take two core values
   call.run == 1
+end
+```
+
+Lists and other values with parts are written to the guest's memory, and read from there, by means of a `DirectValue`. It knows its type and checks every access:
+
+```crystal
+# reserve: func(items: list<tuple<string, u32>>) -> result<u64, string>;
+reserve.call do |call|
+  call.push do |items|
+    items.allocate(basket.size)
+    basket.each_with_index do |(name, count), i|
+      items[i][0].write(name)
+      items[i][1].write(count)
+    end
+  end
+  call.run
+  result = call.result
+  raise result.payload.read(String) if result.case_index == 1
+  result.payload.read(UInt64)
 end
 ```
 
@@ -83,6 +102,18 @@ end
 ```
 
 A function defined with `func` runs on the guest's stack. It may block its fiber, which then blocks the store. One defined with `concurrent_func` runs on a fiber of its own when the guest calls it asynchronously, so that the guest's other tasks proceed; it must use `Store#exclusive` to touch the store. `Caller#cancelled?` tells whether the guest lost interest.
+
+For functions that guests call very often, `direct_func` avoids the cost of values, like `Instance#direct` in the other direction. The block reads the arguments from the guest's memory, and then writes the result there:
+
+```crystal
+# price: func(item: string) -> result<u64, string>;
+shop.direct_func("price") do |call|
+  price = PRICES[call[0].read(String)]?
+  price ? call.result.write_case(0, price) : call.result.write_case(1, "unknown")
+end
+```
+
+It works for all functions without resources, streams, futures and `error-context`s in the type. Bindings from `awsm-bindgen` use it by themselves.
 
 An exception in a host function reaches the caller of the guest as `HostError`, whose `cause` is the exception.
 

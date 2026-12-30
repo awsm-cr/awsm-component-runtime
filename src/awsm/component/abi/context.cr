@@ -102,12 +102,20 @@ module Awsm::Component::Abi
     def reallocate(pointer : UInt64, old_size : UInt64, align : UInt32, size : UInt64, content : String = "string") : UInt64
       realloc = @options.realloc || raise ::Awsm::Error::Trap.new("canonical option `realloc` is required")
       result = @instance.store.call_inline(@instance) do
-        @instance.without_leaving { realloc.call([pointer, old_size, align.to_u64, size]) }
+        @instance.without_leaving do
+          realloc.prepared.call do |slots|
+            slots[0] = pointer
+            slots[1] = old_size
+            slots[2] = align.to_u64
+            slots[3] = size
+          end
+        end
       end
-      raise ::Awsm::Error::Trap.new("realloc return: result not aligned, unaligned pointer to #{content}") unless result[0].divisible_by?(align)
+      result &= UInt32::MAX unless @options.wide?
+      raise ::Awsm::Error::Trap.new("realloc return: result not aligned, unaligned pointer to #{content}") unless result.divisible_by?(align)
       limit = memory.size
-      raise ::Awsm::Error::Trap.new("realloc return: beyond end of memory, #{content} content out-of-bounds") if result[0] > limit || size > limit - result[0]
-      result[0]
+      raise ::Awsm::Error::Trap.new("realloc return: beyond end of memory, #{content} content out-of-bounds") if result > limit || size > limit - result
+      result
     end
   end
 end

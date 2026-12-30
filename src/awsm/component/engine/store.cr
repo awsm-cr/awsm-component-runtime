@@ -320,10 +320,18 @@ module Awsm::Component
     # Runs guest code of an instance that cannot block on the current fiber.
     def call_inline(instance : InstanceState, & : -> T) : T forall T
       previous = @current_thread
-      @current_thread = GuestThread.inline(instance)
-      yield
-    ensure
-      @current_thread = previous
+      thread = instance.inline_thread || GuestThread.inline(instance)
+      instance.inline_thread = nil
+      fiber = Fiber.current
+      thread.reuse_inline(fiber.awsm_meter, fiber)
+      @current_thread = thread
+      begin
+        yield
+      ensure
+        @current_thread = previous
+        thread.finish_inline
+        instance.inline_thread = thread
+      end
     end
 
     # :nodoc:

@@ -38,6 +38,9 @@ module Awsm::Component
     property num_waiting_to_enter = 0
     property exclusive_thread : GuestThread?
 
+    # Left by the last `Store#call_inline` for the next.
+    property inline_thread : GuestThread?
+
     def initialize(@store : Store)
       @store.instances.take
       @handles = HandleTable(HandleEntry).new("handle", @store.handles)

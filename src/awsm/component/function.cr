@@ -1,4 +1,10 @@
 module Awsm::Component
+  # :nodoc:
+  # Whether a call passes handles, which have to be entered into tables.
+  def self.handles?(type : Types::FuncType) : Bool
+    !(type.traits & (Types::Traits::Borrow | Types::Traits::Own | Types::Traits::Async | Types::Traits::ErrorContext)).none?
+  end
+
   # A component function: lifted from a guest or implemented by the host.
   abstract class Function
     # Name used in error messages.
@@ -58,17 +64,7 @@ module Awsm::Component
     private def direct? : Bool
       return false if @type.async? || @options.async? || @options.wide? || @instance.suspends?
       return false if @signature.spill_params? || !@options.string_encoding.utf8?
-      @signature.params.none? { |layout| handles?(layout) } && !@signature.result.try { |layout| handles?(layout) }
-    end
-
-    # Whether values contain handles, which have to be entered into tables.
-    private def handles?(layout : Abi::Layout) : Bool
-      case layout.form
-      in .own?, .borrow?, .representation?, .stream?, .future?, .error_context? then true
-      in .scalar?, .string?, .flags?                                            then false
-      in .list?, .fixed_list?, .record?, .variant?
-        layout.children.any? { |child| child && handles?(child) }
-      end
+      !Component.handles?(@type)
     end
 
     private def run(task : Task) : Nil

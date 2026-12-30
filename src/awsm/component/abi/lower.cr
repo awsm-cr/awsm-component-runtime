@@ -31,7 +31,7 @@ module Awsm::Component::Abi
       end
     end
 
-    private def self.store_int(cx, pointer, size : UInt32, bits : UInt64) : Nil
+    def self.store_int(cx : Context, pointer : UInt64, size : UInt32, bits : UInt64) : Nil
       case size
       when 1 then cx.memory.store(bits.to_u8!, pointer)
       when 2 then cx.memory.store(bits.to_u16!, pointer)

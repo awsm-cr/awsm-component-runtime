@@ -4,7 +4,8 @@ module Awsm::Component
   #
   # The caller passes the arguments in the flat form of the Canonical ABI: records
   # and tuples are the sequence of their fields, and an `option` is 0 or 1 followed
-  # by its content. `awsm-bindgen` and `Instance#call` are easier to use.
+  # by its content. Lists of anything but bytes are written with a `DirectValue`.
+  # `awsm-bindgen` and `Instance#call` are easier to use.
   #
   # ```
   # # matches: func(key: string, body: option<list<u8>>) -> bool;
@@ -25,14 +26,12 @@ module Awsm::Component
 
     # Left by the last call for the next.
     @unused : DirectCall?
-    @realloc : ::Awsm::Runtime::PreparedCall?
     @post_return : ::Awsm::Runtime::PreparedCall?
     @meter : ::Awsm::Runtime::Meter?
 
     # :nodoc:
     def initialize(@type : Types::FuncType, core : CoreFunction, @options : CanonOptions, @instance : InstanceState, @signature : Abi::Signature)
       @core = ::Awsm::Runtime::PreparedCall.new(core.instance)
-      @realloc = @options.realloc.try { |function| ::Awsm::Runtime::PreparedCall.new(function.instance) }
       @post_return = @options.post_return.try { |function| ::Awsm::Runtime::PreparedCall.new(function.instance) }
     end
 
@@ -42,7 +41,7 @@ module Awsm::Component
       store = @instance.store
       store.directly do
         meter = ::Awsm::Runtime::Meter.current? || fresh_meter
-        call = @unused || DirectCall.new(@core, @realloc, @post_return, @options, @instance, @signature)
+        call = @unused || DirectCall.new(@core, @post_return, @options, @instance, @signature)
         @unused = nil
         previous = store.current_thread
         store.current_thread = call.start(meter)
@@ -75,29 +74,33 @@ module Awsm::Component
 
   # One call of a `DirectFunction`. Must not be used after the block it was given to.
   class DirectCall
-    @arguments = StaticArray(UInt64, Abi::MAX_FLAT_PARAMS).new(0_u64)
     @count = 0
     @result = 0_u64
     @ran = false
+    @value : DirectValue?
     @parameters : Array(::Awsm::Types::ValueType)
 
     # :nodoc:
-    def initialize(@core : ::Awsm::Runtime::PreparedCall, @realloc : ::Awsm::Runtime::PreparedCall?, @post_return : ::Awsm::Runtime::PreparedCall?,
-                   @options : CanonOptions, @instance : InstanceState, @signature : Abi::Signature)
+    def initialize(@core : ::Awsm::Runtime::PreparedCall, @post_return : ::Awsm::Runtime::PreparedCall?,
+                   options : CanonOptions, @instance : InstanceState, @signature : Abi::Signature)
       @parameters = @signature.core_type.params.types
       @thread = GuestThread.inline(@instance)
+      @context = Abi::DirectContext.new(options, @instance)
     end
 
     # :nodoc:
     def start(meter : ::Awsm::Runtime::Meter?) : GuestThread
       @count = 0
       @ran = false
+      @value = nil
+      @context.reset
       @thread.reuse_inline(meter)
       @thread
     end
 
     # :nodoc:
     def finish : Nil
+      @context.check
       return unless @ran
       @post_return.try do |post_return|
         result = @result
@@ -108,6 +111,7 @@ module Awsm::Component
     # :nodoc:
     def leave : Nil
       @thread.finish_inline
+      @context.reset
     end
 
     # Passes a number, truth value or character, also as the first part of a
@@ -166,6 +170,34 @@ module Awsm::Component
       add(size.to_u64, &.i32?)
     end
 
+    # Passes the next parameter as a whole, which the block writes. This is the way to
+    # pass lists of anything but bytes.
+    #
+    # ```
+    # # order: func(customer: string, items: list<tuple<string, u32>>) -> u64;
+    # order.call do |call|
+    #   call.push("Ada")
+    #   call.push do |items|
+    #     items.allocate(basket.size)
+    #     basket.each_with_index do |(name, count), i|
+    #       items[i][0].write(name)
+    #       items[i][1].write(count)
+    #     end
+    #   end
+    #   call.run
+    # end
+    # ```
+    def push(& : DirectValue ->) : Nil
+      raise ValueError.new("the function was already called") if @ran
+      slot = 0
+      layout = @signature.params.find { |param| slot == @count || (slot += param.flat_count; false) }
+      raise ValueError.new("no parameter begins at core value #{@count}") unless layout
+      @count += layout.flat_count.to_i32
+      value = DirectValue.new(@context, layout, slot.to_u64, true, true, @context.stage)
+      value.clear
+      yield value
+    end
+
     # Passes `none`, whose type would take this many core values besides the first:
     # two for a string or list, one for a number.
     def push_none(size : Int32) : Nil
@@ -182,17 +214,38 @@ module Awsm::Component
     end
 
     # Calls the function. Returns its result if that is a single core value. If it is
-    # more, the result is in the guest's memory at the returned address, see `#load`.
+    # more, the result is in the guest's memory at the returned address. `#result` finds
+    # its parts, and `#load` reads what is at an address.
     # Is 0 for a function without result.
     def run : UInt64
       raise ValueError.new("the function was already called") if @ran
       raise ValueError.new("expected #{@parameters.size} core values, got #{@count}") unless @count == @parameters.size
       @ran = true
       count = @count
-      arguments = pointerof(@arguments).as(UInt64*)
-      @result = @core.call { |slots| arguments.copy_to(slots, count) }
+      @context.advance
+      @result = @context.guard { @core.call { |slots| @context.slots.copy_to(slots, count) } }
       @result &= UInt32::MAX unless wide_result?
       @result
+    end
+
+    # The result of the function, after `#run`. Raises `ValueError` if there is none.
+    #
+    # ```
+    # # find: func(name: string) -> option<string>;
+    # find.call do |call|
+    #   call.push("Ada")
+    #   call.run
+    #   call.result.payload?.try(&.read(String))
+    # end
+    # ```
+    def result : DirectValue
+      @value ||= begin
+        raise ValueError.new("the function was not called yet") unless @ran
+        layout = @signature.result || raise ValueError.new("the function has no result")
+        @context[0_u64] = @result
+        address = @signature.spill_result? ? @context.guard { Abi::Lifter.check_area(@context, layout, @result) } : 0_u64
+        DirectValue.new(@context, layout, address, !@signature.spill_result?, false, @context.stage).tap(&.verify)
+      end
     end
 
     private def wide_result? : Bool
@@ -201,56 +254,37 @@ module Awsm::Component
 
     # The number at an address in the guest's memory.
     def load(type : T.class, address : UInt64) : T forall T
-      raise ::Awsm::Error::Trap.new("unaligned pointer") unless address.divisible_by?(sizeof(T))
-      memory.load(T, address)
+      @context.guard do
+        raise ::Awsm::Error::Trap.new("unaligned pointer") unless address.divisible_by?(sizeof(T))
+        memory.load(T, address)
+      end
     end
 
     # The bytes of a list in the guest's memory whose address and length are at
     # *address*. Only valid within the block of the call.
     def load_bytes(address : UInt64) : Bytes
-      memory.slice(load(UInt32, address).to_u64, load(UInt32, address + 4).to_u64)
+      @context.guard { memory.slice(load(UInt32, address).to_u64, load(UInt32, address + 4).to_u64) }
     end
 
     # A copy of the string whose address and length are at *address*.
     def load_string(address : UInt64) : String
-      string = String.new(load_bytes(address))
-      raise ::Awsm::Error::Trap.new("invalid utf-8 sequence") unless string.valid_encoding?
-      string
+      @context.guard { Abi::StringCodec.read(@context, load(UInt32, address).to_u64, load(UInt32, address + 4).to_u64)[0] }
     end
 
     private def memory : Abi::GuestMemory
-      Abi::GuestMemory.new(@options.memory || raise ::Awsm::Error::Trap.new("canonical option `memory` is required"))
+      @context.memory
     end
 
     private def add(bits : UInt64, & : ::Awsm::Types::ValueType -> Bool) : Nil
       expected = @parameters[@count]? || raise ValueError.new("expected only #{@parameters.size} core values")
       raise ValueError.new("expected an #{expected} as core value #{@count}") unless yield expected
-      @arguments[@count] = bits
+      @context[@count.to_u64] = bits
       @count += 1
     end
 
-    # Like `Abi::Context#allocate`.
     private def allocate(align : UInt32, size : UInt64) : UInt64
-      realloc = @realloc || raise ::Awsm::Error::Trap.new("canonical option `realloc` is required")
       raise ValueError.new("the function was already called") if @ran
-      @instance.store.pay_for_bytes(size)
-      storage = @thread.storage
-      @thread.store_slot(0, 0_u64)
-      @thread.store_slot(1, 0_u64)
-      pointer = @instance.without_leaving do
-        realloc.call do |slots|
-          slots[0] = 0_u64
-          slots[1] = 0_u64
-          slots[2] = align.to_u64
-          slots[3] = size
-        end
-      end & UInt32::MAX
-      @thread.store_slot(0, storage[0])
-      @thread.store_slot(1, storage[1])
-      raise ::Awsm::Error::Trap.new("realloc return: result not aligned") unless pointer.divisible_by?(align)
-      limit = memory.size
-      raise ::Awsm::Error::Trap.new("realloc return: beyond end of memory") if pointer > limit || size > limit - pointer
-      pointer
+      @context.allocate(align, size)
     end
   end
 end

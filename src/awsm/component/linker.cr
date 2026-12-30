@@ -37,6 +37,26 @@ module Awsm::Component
         define(name, HostFunction.new(name, type, true, immediate, &block))
       end
 
+      # Defines a function that reads its arguments from the memory of the guest and
+      # writes its result there, without the cost of `Value`s. Meant for functions that
+      # guests call very often. Its counterpart for functions of guests is
+      # `Instance#direct`.
+      #
+      # ```
+      # # price: func(item: string) -> result<u64, string>;
+      # shop.direct_func("price") do |call|
+      #   price = PRICES[call[0].read(String)]?
+      #   price ? call.result.write_case(0, price) : call.result.write_case(1, "unknown")
+      # end
+      # ```
+      #
+      # Otherwise it is like `#func`. Instantiating a component that imports the function
+      # with resources, streams, futures or `error-context`s in its type raises
+      # `LinkError`.
+      def direct_func(name : String, type : Types::FuncType? = nil, &block : DirectHostCall ->) : self
+        define(name, DirectHostFunction.new(name, type, &block))
+      end
+
       # Defines a resource type.
       def resource(name : String, type : HostResourceType) : self
         define(name, type)
@@ -86,6 +106,17 @@ module Awsm::Component
     # fiber. See `Interface#concurrent_func`.
     def concurrent_func(name : String, type : Types::FuncType? = nil, immediate : HostFunction::Check? = nil, &block : HostFunction::Block) : self
       @root.concurrent_func(name, type, immediate, &block)
+      self
+    end
+
+    # Defines a function imported directly by name that works on the memory of the
+    # guest. See `Interface#direct_func`.
+    #
+    # ```
+    # linker.direct_func("double") { |call| call.result.write(call[0].read(UInt32) * 2) }
+    # ```
+    def direct_func(name : String, type : Types::FuncType? = nil, &block : DirectHostCall ->) : self
+      @root.direct_func(name, type, &block)
       self
     end
 

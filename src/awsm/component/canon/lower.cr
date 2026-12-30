@@ -21,6 +21,31 @@ module Awsm::Component::Canon
   end
 
   # :nodoc:
+  # `canon lower` of a host function that works on the caller's memory.
+  class DirectLowering
+    # Left by the last call for the next.
+    @unused : DirectHostCall?
+
+    def initialize(@callee : BoundDirectHostFunction, type : Types::FuncType, @options : CanonOptions, @instance : InstanceState)
+      @signature = @instance.signature(type, Abi::Signature::Side::Lower, @options)
+    end
+
+    def function : ::Awsm::Runtime::Function
+      ::Awsm::Runtime::Function.prepared(@instance.store.core, @signature.core_type) { |slots| call(slots) }
+    end
+
+    private def call(slots : UInt64*) : Nil
+      @instance.check_may_leave
+      call = @unused || DirectHostCall.new(Abi::DirectContext.new(@options, @instance), @signature)
+      # The host may call the guest, which may call this again.
+      @unused = nil
+      call.run(@callee.name, slots, &@callee.block)
+      slots[0] = Subtask::State::Returned.value.to_u64 if @options.async?
+      @unused = call
+    end
+  end
+
+  # :nodoc:
   # `canon lower`: a component function callable from core WebAssembly.
   class Lowering
     def initialize(@callee : Function, type : Types::FuncType, @options : CanonOptions, @instance : InstanceState)
