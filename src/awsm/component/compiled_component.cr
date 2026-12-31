@@ -13,6 +13,32 @@ module Awsm::Component
       @core_modules = CoreModules.new(shared_everything)
     end
 
+    # Compiles and optimizes all of the component's code now, on the calling fiber.
+    #
+    # Usually each function is compiled when it is first called, and optimized once it
+    # has run for a while. That is better for programs that run once. A server that
+    # can't have its first requests wait does this before, on a thread that has the time.
+    #
+    # The code of instances that count instructions is different: *metered* has to be
+    # true if `Awsm::Runtime::ExecutionLimits#max_instructions` is set.
+    #
+    # ```
+    # component = Awsm::Component.load(File.read("plugin.wasm").to_slice)
+    # component.precompile(metered: true)
+    # ```
+    def precompile(metered : Bool = false) : Nil
+      each_module(@info.component) { |mod| @core_modules[mod].precompile(metered) }
+    end
+
+    private def each_module(component : AST::Component, &block : ::Awsm::AST::Module ->) : Nil
+      component.definitions.each do |definition|
+        case definition
+        when AST::CoreModule then block.call(definition.module)
+        when AST::Component  then each_module(definition, &block)
+        end
+      end
+    end
+
     # The component as it was decoded.
     def definition : AST::Component
       @info.component

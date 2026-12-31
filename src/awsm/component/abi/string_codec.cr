@@ -18,6 +18,12 @@ module Awsm::Component::Abi
       {decode(bytes, encoding), encoding, units}
     end
 
+    # The string as UTF-8, which is only a copy if the guest uses something else.
+    def self.view(cx : Context, pointer : UInt64, tagged_units : UInt64) : Bytes
+      bytes, encoding, _ = content(cx, pointer, tagged_units)
+      encoding.utf8? && Unicode.valid?(bytes) ? bytes : decode(bytes, encoding).to_slice
+    end
+
     # Raises what `#read` would, without copying the string unless it has to be decoded.
     def self.check(cx : Context, pointer : UInt64, tagged_units : UInt64) : Nil
       bytes, encoding, _ = content(cx, pointer, tagged_units)
@@ -95,6 +101,14 @@ module Awsm::Component::Abi
 
     private def self.unit_at(bytes, index) : UInt32
       bytes[index].to_u32 | (bytes[index + 1].to_u32 << 8)
+    end
+
+    # The same as `#store` for UTF-8 that isn't in a `String`.
+    def self.store_bytes(cx : Context, bytes : Bytes) : {UInt64, UInt64}
+      return store(cx, String.new(bytes)) unless cx.options.string_encoding.utf8?
+      raise ValueError.new("string is not valid UTF-8") unless Unicode.valid?(bytes)
+      raise ValueError.new("string is too long") if bytes.size > MAX_BYTE_LENGTH
+      copy(cx, bytes, 1_u32, bytes.size.to_u32)
     end
 
     # Copies a string into newly allocated guest memory. Returns its pointer and

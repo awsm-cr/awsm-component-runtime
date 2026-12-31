@@ -7,11 +7,11 @@ private class DirectGuest
   property host : UInt32 -> UInt32 = ->(n : UInt32) { n + 1 }
   getter instance : Awsm::Component::Instance
 
-  def initialize(limits = Awsm::Runtime::ExecutionLimits.default)
+  def initialize(limits = Awsm::Runtime::ExecutionLimits.default, component = DIRECT)
     @store = Awsm::Component::Store.new(limits)
     linker = Awsm::Component::Linker.new
     linker.func("host") { |_, args| @host.call(args[0].as(UInt32)) }
-    @instance = linker.instantiate(@store, DIRECT)
+    @instance = linker.instantiate(@store, component)
   end
 
   def direct(name)
@@ -85,6 +85,26 @@ describe Awsm::Component::DirectFunction do
       end
       allocated.min.should be < 1000
     end
+  end
+
+  it "can be compiled before it is needed" do
+    {nil, 1_000_000_u64}.each do |instructions|
+      component = Awsm::Component.load({{ read_file("#{__DIR__}/../../components/direct.wasm") }}.to_slice)
+      component.precompile(metered: !instructions.nil?)
+      guest = DirectGuest.new(Awsm::Runtime::ExecutionLimits.new(max_instructions: instructions), component)
+      guest.join("a", "b".to_slice).should eq DirectGuest.new.join("a", "b".to_slice)
+    end
+    # Components can be in components.
+    outer = Awsm::Component::AST::Component.new([DIRECT.definition] of Awsm::Component::AST::Definition)
+    Awsm::Component.load(outer).precompile
+  end
+
+  it "shares one stack among the calls that it takes" do
+    guest = DirectGuest.new
+    guest.join("a", "b".to_slice)
+    stacks = Awsm::Runtime::ValueStack.count
+    100.times { guest.join("a", "b".to_slice) }
+    Awsm::Runtime::ValueStack.count.should eq stacks
   end
 
   it "checks the core values" do

@@ -14,6 +14,9 @@ module Awsm::Component::Abi
     # The result that a host function is going to write.
     property result : DirectValue?
 
+    # Whoever makes the call. Finding out for each value takes longer than writing it.
+    @fiber : Fiber?
+
     # Why the call has failed.
     @failure : Exception?
 
@@ -30,8 +33,12 @@ module Awsm::Component::Abi
       pointerof(@slots).as(UInt64*)
     end
 
-    # Begins or ends a call.
-    def reset : Nil
+    protected def fiber : Fiber
+      @fiber || Fiber.current
+    end
+
+    # Begins a call by *fiber*, or ends one.
+    def reset(@fiber : Fiber? = nil) : Nil
       # Values from both stages of the last call are over.
       @stage += 2
       @result = nil

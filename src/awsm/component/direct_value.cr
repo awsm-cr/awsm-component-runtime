@@ -60,6 +60,20 @@ module Awsm::Component
       Bytes.new(size) { |i| self[i].read(UInt8) }
     end
 
+    # Yields the content of a string as UTF-8, without copying it if the guest uses that,
+    # too. It is only there within the block, and only until the guest is called: by
+    # writing a string or list, for example.
+    #
+    # ```
+    # price = call[0].read_text { |name| PRICES.find { |known, _| known.to_slice == name } }
+    # ```
+    def read_text(& : Bytes -> T) : T forall T
+      check_use
+      mismatch(String) unless @layout.form.string?
+      pointer, length = pair
+      yield guarded { Abi::StringCodec.view(@context, pointer, length) }
+    end
+
     # The content of a `list<u8>` without copying it. Whoever keeps it sees what the
     # guest puts there later.
     #
@@ -159,7 +173,7 @@ module Awsm::Component
 
     # Writes a number, truth value or character, or a copy of a string or `list<u8>`.
     # The type has to be the one that a `Value` would have. For `flags`, a `UInt32` has
-    # a bit for each.
+    # a bit for each. A string can also be `Bytes`, which have to be valid UTF-8.
     #
     # ```
     # call.result.write("done")
@@ -181,6 +195,7 @@ module Awsm::Component
     # :ditto:
     def write(value : Bytes) : Nil
       check_writable
+      return store_pair(*Abi::StringCodec.store_bytes(@context, value)) if @layout.form.string?
       mismatch(Bytes) unless @layout.form.in?(Abi::Layout::Form::List, Abi::Layout::Form::FixedList) && @layout.child(0).type == Types::U8
       if @layout.form.fixed_list?
         raise ValueError.new("expected #{size} elements, got #{value.size}") unless value.size == size

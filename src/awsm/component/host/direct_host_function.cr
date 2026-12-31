@@ -78,7 +78,7 @@ module Awsm::Component
     end
 
     private def start(slots : UInt64*) : Nil
-      @context.reset
+      @context.reset(Fiber.current)
       @stage = @context.stage
       count = @signature.core_type.params.size
       if @signature.spill_result?

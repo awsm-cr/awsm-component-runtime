@@ -39,17 +39,21 @@ module Awsm::Component
     # what the block does. The block must copy what it needs of the guest's memory.
     def call(& : DirectCall -> T) : T forall T
       store = @instance.store
-      store.directly do
-        meter = ::Awsm::Runtime::Meter.current? || fresh_meter
+      fiber = Fiber.current
+      store.directly(fiber) do
+        meter = ::Awsm::Runtime::Meter.current?(fiber) || fresh_meter
         call = @unused || DirectCall.new(@core, @post_return, @options, @instance, @signature)
         @unused = nil
         previous = store.current_thread
-        store.current_thread = call.start(meter)
+        store.current_thread = call.start(meter, fiber)
         begin
-          result = ::Awsm::Runtime::Meter.use(meter) do
-            value = yield call
-            call.finish
-            value
+          result = ::Awsm::Runtime::Meter.use(meter, fiber) do
+            # Passing strings and lists calls the guest, too, once for each.
+            ::Awsm::Runtime::ValueStack.hold(@core.function.limits.max_stack_size, fiber) do
+              value = yield call
+              call.finish(fiber)
+              value
+            end
           end
         ensure
           store.current_thread = previous
@@ -89,22 +93,22 @@ module Awsm::Component
     end
 
     # :nodoc:
-    def start(meter : ::Awsm::Runtime::Meter?) : GuestThread
+    def start(meter : ::Awsm::Runtime::Meter?, fiber : Fiber) : GuestThread
       @count = 0
       @ran = false
       @value = nil
-      @context.reset
-      @thread.reuse_inline(meter)
+      @context.reset(fiber)
+      @thread.reuse_inline(meter, fiber)
       @thread
     end
 
     # :nodoc:
-    def finish : Nil
+    def finish(fiber : Fiber) : Nil
       @context.check
       return unless @ran
       @post_return.try do |post_return|
         result = @result
-        @instance.without_leaving { post_return.call { |slots| slots[0] = result } }
+        @instance.without_leaving { post_return.call(fiber) { |slots| slots[0] = result } }
       end
     end
 

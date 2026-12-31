@@ -210,6 +210,42 @@ describe Awsm::Component::DirectValue do
     CALLS["maybe"].each { |value| Passing.new.instance.call("maybe-memory64", value).should eq value }
   end
 
+  it "passes strings that are UTF-8 as bytes, whatever the guest uses" do
+    %w(fields fields-utf16 fields-latin1).each do |name|
+      passing = Passing.new
+      seen = [] of String
+      passing.host = ->(call : C::DirectHostCall) do
+        texts = [] of String
+        call[0].each { |field| texts << field[0].read_text { |bytes| String.new(bytes) } }
+        seen.concat(texts)
+        expect_raises(C::ValueError, "not") { call[0].read_text { } }
+        list = call.result
+        list.allocate(texts.size)
+        texts.each_with_index do |text, i|
+          list[i][0].write("#{text}é".to_slice)
+          list[i][1].write_case(4, "grüße".to_slice)
+        end
+        nil
+      end
+      passing.instance.call(name, FIELDS).should eq V.list(seen.map { |text| V.record({"name" => "#{text}é", "value" => V.variant("text", "grüße")} of String => C::Value).as(C::Value) })
+      seen.should eq (0...8).map { |i| "field #{i}" }
+    end
+  end
+
+  it "passes on what goes wrong with bytes of a string" do
+    passing = Passing.new
+    passing.host = ->(call : C::DirectHostCall) do
+      # That is a matter of the host, which can go on.
+      expect_raises(ArgumentError, "mine") { call[0][0][0].read_text { raise ArgumentError.new("mine") } }
+      list = call.result
+      list.allocate(1)
+      expect_raises(C::ValueError, "UTF-8") { list[0][0].write(Bytes[0xff]) }
+      list[0][0].write("fine".to_slice)
+      nil
+    end
+    passing.instance.call("fields", FIELDS).should eq V.list([V.record({"name" => "fine", "value" => V.variant("null")} of String => C::Value).as(C::Value)])
+  end
+
   it "passes parameters that do not fit into core values" do
     passing = Passing.new
     passing.instance.call("wide", WIDE).should eq "last"

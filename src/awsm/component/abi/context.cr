@@ -99,11 +99,17 @@ module Awsm::Component::Abi
       reallocate(0_u64, 0_u64, align, size, content)
     end
 
+    # The fiber that uses this, which has to be the current one.
+    protected def fiber : Fiber
+      Fiber.current
+    end
+
     def reallocate(pointer : UInt64, old_size : UInt64, align : UInt32, size : UInt64, content : String = "string") : UInt64
+      fiber = self.fiber
       realloc = @options.realloc || raise ::Awsm::Error::Trap.new("canonical option `realloc` is required")
-      result = @instance.store.call_inline(@instance) do
+      result = @instance.store.call_inline(@instance, fiber) do
         @instance.without_leaving do
-          realloc.prepared.call do |slots|
+          realloc.prepared.call(fiber) do |slots|
             slots[0] = pointer
             slots[1] = old_size
             slots[2] = align.to_u64

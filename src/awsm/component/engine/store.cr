@@ -135,14 +135,14 @@ module Awsm::Component
     # :nodoc:
     # Like `#exclusive`, but on the calling fiber. An exception ends the store, unless
     # a host function made the call, whose caller learns of it.
-    def directly(& : -> T) : T forall T
+    def directly(fiber : Fiber = Fiber.current, & : -> T) : T forall T
       raise LockedDown.new if @locked_down
-      return yield if inside?
+      return yield if inside?(fiber)
       # Waits for its turn when another fiber runs the store.
       while @driving.swap(true)
         exclusive { }
       end
-      @driver = Fiber.current
+      @driver = fiber
       begin
         raise LockedDown.new if @locked_down
         yield
@@ -318,11 +318,10 @@ module Awsm::Component
 
     # :nodoc:
     # Runs guest code of an instance that cannot block on the current fiber.
-    def call_inline(instance : InstanceState, & : -> T) : T forall T
+    def call_inline(instance : InstanceState, fiber : Fiber = Fiber.current, & : -> T) : T forall T
       previous = @current_thread
       thread = instance.inline_thread || GuestThread.inline(instance)
       instance.inline_thread = nil
-      fiber = Fiber.current
       thread.reuse_inline(fiber.awsm_meter, fiber)
       @current_thread = thread
       begin
@@ -342,13 +341,13 @@ module Awsm::Component
 
     # :nodoc:
     # The guest thread whose fiber is calling, if any.
-    def inside_thread : GuestThread?
+    def inside_thread(fiber : Fiber = Fiber.current) : GuestThread?
       thread = @current_thread
-      thread if thread && thread.fiber == Fiber.current
+      thread if thread && thread.fiber.same?(fiber)
     end
 
-    private def inside? : Bool
-      @driver == Fiber.current || !inside_thread.nil?
+    private def inside?(fiber : Fiber = Fiber.current) : Bool
+      @driver.same?(fiber) || !inside_thread(fiber).nil?
     end
 
     # :nodoc:
