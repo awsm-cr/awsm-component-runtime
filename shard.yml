@@ -1,5 +1,5 @@
 name: awsm-component-runtime
-version: 0.1.2
+version: 0.1.3
 
 authors:
   - Stephen Belanger <admin@stephenbelanger.com>
@@ -18,6 +18,6 @@ dependencies:
     version: ~> 0.1.0
   awsm-runtime:
     github: awsm-cr/awsm-runtime
-    version: ~> 0.1.2
+    version: ~> 0.1.3
 
 license: MIT
